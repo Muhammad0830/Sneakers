@@ -2,9 +2,40 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.requireAuth = requireAuth;
 exports.optionalAuth = optionalAuth;
-const server_1 = require("@supabase/server");
-const core_1 = require("@supabase/server/core");
 const user_1 = require("../models/user");
+let joseModulePromise = null;
+let cachedJwksUrl = null;
+let cachedJwks = null;
+function loadJose() {
+    if (!joseModulePromise) {
+        joseModulePromise = import("jose");
+    }
+    return joseModulePromise;
+}
+function resolveJwksUrl() {
+    const explicitJwksUrl = process.env.SUPABASE_JWKS_URL?.trim();
+    if (explicitJwksUrl) {
+        return explicitJwksUrl;
+    }
+    const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
+    if (supabaseUrl) {
+        return `${supabaseUrl}/auth/v1/.well-known/jwks.json`;
+    }
+    throw new Error("Missing SUPABASE_JWKS_URL or SUPABASE_URL");
+}
+function resolveIssuer() {
+    const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
+    return supabaseUrl ? `${supabaseUrl}/auth/v1` : undefined;
+}
+async function getJwks() {
+    const jwksUrl = resolveJwksUrl();
+    if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
+        const { createRemoteJWKSet } = await loadJose();
+        cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+        cachedJwksUrl = jwksUrl;
+    }
+    return cachedJwks;
+}
 function extractBearerToken(authHeader) {
     if (!authHeader)
         return null;
@@ -12,18 +43,21 @@ function extractBearerToken(authHeader) {
     return match ? match[1].trim() : null;
 }
 async function verifySupabaseBearerToken(token) {
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const { data: authResult, error } = await (0, core_1.verifyCredentials)({ token, apikey: null }, {
-        auth: "user",
-        ...(supabaseUrl ? { issuer: (0, server_1.fromSupabaseUrl)(supabaseUrl) } : {}),
+    const [{ jwtVerify }, jwks] = await Promise.all([loadJose(), getJwks()]);
+    const issuer = resolveIssuer();
+    const { payload } = await jwtVerify(token, jwks, {
+        ...(issuer ? { issuer } : {}),
+        audience: "authenticated",
     });
-    if (error || !authResult?.userClaims?.id) {
+    const userId = typeof payload.sub === "string" ? payload.sub : null;
+    if (!userId) {
         return null;
     }
-    const userId = authResult.userClaims.id;
-    const email = authResult.userClaims.email ?? "";
+    const email = typeof payload.email === "string" ? payload.email : "";
     // user_metadata is untrusted for authorization; only used as initial profile display name on first insert
-    const userMeta = authResult.userClaims.userMetadata;
+    const userMeta = payload.user_metadata && typeof payload.user_metadata === "object"
+        ? payload.user_metadata
+        : undefined;
     const initialName = typeof userMeta?.name === "string"
         ? userMeta.name
         : typeof userMeta?.full_name === "string"

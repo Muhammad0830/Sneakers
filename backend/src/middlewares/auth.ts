@@ -1,6 +1,4 @@
 import { Request, Response, NextFunction } from "express";
-import { fromSupabaseUrl } from "@supabase/server";
-import { verifyCredentials } from "@supabase/server/core";
 import { ensureUserProfile } from "../models/user";
 
 export interface AuthenticatedUser {
@@ -12,6 +10,51 @@ export interface AuthRequest extends Request {
   user?: AuthenticatedUser | null;
 }
 
+type JoseModule = typeof import("jose", {
+  with: { "resolution-mode": "import" }
+});
+type RemoteJWKSet = ReturnType<JoseModule["createRemoteJWKSet"]>;
+
+let joseModulePromise: Promise<JoseModule> | null = null;
+let cachedJwksUrl: string | null = null;
+let cachedJwks: RemoteJWKSet | null = null;
+
+function loadJose(): Promise<JoseModule> {
+  if (!joseModulePromise) {
+    joseModulePromise = import("jose") as Promise<JoseModule>;
+  }
+  return joseModulePromise;
+}
+
+function resolveJwksUrl(): string {
+  const explicitJwksUrl = process.env.SUPABASE_JWKS_URL?.trim();
+  if (explicitJwksUrl) {
+    return explicitJwksUrl;
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
+  if (supabaseUrl) {
+    return `${supabaseUrl}/auth/v1/.well-known/jwks.json`;
+  }
+
+  throw new Error("Missing SUPABASE_JWKS_URL or SUPABASE_URL");
+}
+
+function resolveIssuer(): string | undefined {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
+  return supabaseUrl ? `${supabaseUrl}/auth/v1` : undefined;
+}
+
+async function getJwks(): Promise<RemoteJWKSet> {
+  const jwksUrl = resolveJwksUrl();
+  if (!cachedJwks || cachedJwksUrl !== jwksUrl) {
+    const { createRemoteJWKSet } = await loadJose();
+    cachedJwks = createRemoteJWKSet(new URL(jwksUrl));
+    cachedJwksUrl = jwksUrl;
+  }
+  return cachedJwks;
+}
+
 function extractBearerToken(authHeader?: string): string | null {
   if (!authHeader) return null;
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -21,24 +64,26 @@ function extractBearerToken(authHeader?: string): string | null {
 async function verifySupabaseBearerToken(
   token: string
 ): Promise<AuthenticatedUser | null> {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const { data: authResult, error } = await verifyCredentials(
-    { token, apikey: null },
-    {
-      auth: "user",
-      ...(supabaseUrl ? { issuer: fromSupabaseUrl(supabaseUrl) } : {}),
-    }
-  );
+  const [{ jwtVerify }, jwks] = await Promise.all([loadJose(), getJwks()]);
+  const issuer = resolveIssuer();
 
-  if (error || !authResult?.userClaims?.id) {
+  const { payload } = await jwtVerify(token, jwks, {
+    ...(issuer ? { issuer } : {}),
+    audience: "authenticated",
+  });
+
+  const userId = typeof payload.sub === "string" ? payload.sub : null;
+  if (!userId) {
     return null;
   }
 
-  const userId = authResult.userClaims.id;
-  const email = authResult.userClaims.email ?? "";
+  const email = typeof payload.email === "string" ? payload.email : "";
 
   // user_metadata is untrusted for authorization; only used as initial profile display name on first insert
-  const userMeta = authResult.userClaims.userMetadata;
+  const userMeta =
+    payload.user_metadata && typeof payload.user_metadata === "object"
+      ? (payload.user_metadata as Record<string, unknown>)
+      : undefined;
   const initialName =
     typeof userMeta?.name === "string"
       ? userMeta.name
