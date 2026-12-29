@@ -1,0 +1,7 @@
+# AI / Agent memory & instruction files
+GEMINI.md
+AGENTS.md
+CLAUDE.md
+.agent/
+.agents/
+.gemini/
