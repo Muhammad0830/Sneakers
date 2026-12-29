@@ -1,0 +1,207 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @db.Uuid
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  favourites        FavouriteProduct[]
+  cartItems         InCartProduct[]
+  ratings           RatedProduct[]
+  comments          ProductComment[]
+  orders            Order[]
+  submittedMessages SubmittedMessage[]
+
+  @@map("users")
+}
+
+model Product {
+  id           Int      @id @default(autoincrement())
+  title        String
+  description  String?
+  image        String?
+  color        String[] @default([])
+  size         String[] @default([])
+  price        Decimal  @db.Decimal(10, 2)
+  rating       Decimal  @default(0) @db.Decimal(3, 2)
+  reviews      String[] @default([])
+  reviewsCount Int      @default(0) @map("reviews_count")
+  gender       String?
+  variants     String[] @default([])
+  keyFeatures  String[] @default([]) @map("key_features")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sales      OnSale[]
+  favourites FavouriteProduct[]
+  cartItems  InCartProduct[]
+  ratings    RatedProduct[]
+  comments   ProductComment[]
+  orders     Order[]
+
+  @@index([gender])
+  @@index([price])
+  @@index([rating])
+  @@index([reviewsCount])
+  @@index([createdAt])
+  @@map("products")
+}
+
+model OnSale {
+  id            Int      @id @default(autoincrement())
+  productId     Int      @map("product_id")
+  discountType  String   @map("discount_type")
+  discountValue Decimal  @map("discount_value") @db.Decimal(10, 2)
+  saleFrom      DateTime @map("sale_from") @db.Timestamptz(6)
+  saleTo        DateTime @map("sale_to") @db.Timestamptz(6)
+  status        String   @default("active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([status, saleFrom, saleTo])
+  @@map("on_sale")
+}
+
+model Trending {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  image       String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("trending")
+}
+
+model Testimonial {
+  id       Int      @id @default(autoincrement())
+  name     String
+  image    String?
+  text     String
+  likes    Int      @default(0)
+  postedAt DateTime @default(now()) @map("posted_at") @db.Timestamptz(6)
+
+  @@map("testimonials")
+}
+
+model FavouriteProduct {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  productId Int      @map("product_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@index([productId])
+  @@map("favourite_products")
+}
+
+model InCartProduct {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  productId Int      @map("product_id")
+  size      String
+  color     String
+  quantity  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId, size, color])
+  @@index([userId])
+  @@index([productId])
+  @@map("in_cart_products")
+}
+
+model RatedProduct {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  productId Int      @map("product_id")
+  rating    Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@index([productId])
+  @@map("rated_products")
+}
+
+model ProductComment {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  productId Int      @map("product_id")
+  comment   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([productId])
+  @@map("product_comments")
+}
+
+model Order {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  productId Int      @map("product_id")
+  size      String
+  color     String
+  quantity  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  orderDetail OrderDetail?
+
+  @@index([userId])
+  @@index([productId])
+  @@map("orders")
+}
+
+model OrderDetail {
+  id            Int      @id @default(autoincrement())
+  orderId       Int      @unique @map("order_id")
+  name          String
+  phoneNumber   String   @map("phone_number")
+  address       String
+  paymentMethod String   @map("payment_method")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_details")
+}
+
+model SubmittedMessage {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  message   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("submitted_messages")
+}

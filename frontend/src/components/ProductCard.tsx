@@ -15,12 +15,12 @@ import { cn, calcPrice } from "@/lib/utils";
 
 type ProductIdClientLikeProps = {
   id: number;
-  userId: number;
+  userId?: string;
 };
 
 type ProductIdClientCommentProps = {
   id: number;
-  userId: number;
+  userId?: string;
   comment: string;
 };
 

@@ -1,8 +1,10 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.findUserByEmail = findUserByEmail;
+exports.ensureUserProfile = ensureUserProfile;
 exports.findUserById = findUserById;
-exports.createUser = createUser;
 exports.updateUser = updateUser;
 exports.findFavourites = findFavourites;
 exports.deleteFavourite = deleteFavourite;
@@ -11,81 +13,158 @@ exports.updateComment = updateComment;
 exports.deleteOnCartProduct = deleteOnCartProduct;
 exports.checkIfUserHasProduct = checkIfUserHasProduct;
 exports.SendMessage = SendMessage;
-const helper_1 = require("../middlewares/helper");
-async function findUserByEmail(email) {
-    const rows = await (0, helper_1.query)("SELECT * FROM users WHERE email = ?", [email]);
-    const arr = rows;
-    return arr[0] ?? null;
+const prisma_1 = __importDefault(require("../db/prisma"));
+const product_1 = require("./product");
+async function ensureUserProfile(id, email, initialName) {
+    const existing = await prisma_1.default.user.findUnique({
+        where: { id },
+        select: { id: true, email: true },
+    });
+    if (!existing) {
+        const resolvedEmail = email || `${id}@supabase.local`;
+        return prisma_1.default.user.upsert({
+            where: { id },
+            update: email ? { email } : {},
+            create: {
+                id,
+                email: resolvedEmail,
+                name: initialName ?? null,
+            },
+        });
+    }
+    if (email && existing.email !== email) {
+        return prisma_1.default.user.update({
+            where: { id },
+            data: { email },
+        });
+    }
+    return existing;
 }
 async function findUserById(id) {
-    const rows = await (0, helper_1.query)("SELECT * FROM users WHERE id = ?", [id]);
-    const arr = rows;
-    return arr[0] ?? null;
-}
-async function createUser(email, passwordHash, name) {
-    const res = await (0, helper_1.query)("INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)", [email, passwordHash, name ?? null]);
-    return res.insertId;
+    const user = await prisma_1.default.user.findUnique({
+        where: { id },
+    });
+    if (!user)
+        return null;
+    return {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        created_at: user.createdAt.toISOString(),
+        updated_at: user.updatedAt.toISOString(),
+    };
 }
 async function updateUser(id, name) {
-    const res = await (0, helper_1.query)(`UPDATE users SET name = :name WHERE id = :id`, {
-        id: id,
-        name: name,
+    await prisma_1.default.user.update({
+        where: { id },
+        data: { name },
     });
 }
 async function findFavourites(userId) {
-    const rows = await (0, helper_1.query)(`SELECT p.*, fp.created_at as created_at, 
-    COALESCE(s.discount_type, NULL) AS discount_type, COALESCE(s.discount_value, NULL) AS discount_value, COALESCE(s.sale_to, null) as sale_to, COALESCE(s.sale_from, null) as sale_from
-    FROM products as p
-    LEFT JOIN on_sale as s ON p.id = s.product_id
-    AND NOW() BETWEEN s.sale_from AND s.sale_to AND s.status = 'active'
-    JOIN favouriteProducts as fp on fp.productId = p.id and userId = :userId ORDER BY fp.created_at DESC`, {
-        userId,
+    const now = new Date();
+    const favs = await prisma_1.default.favouriteProduct.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        include: {
+            product: {
+                include: {
+                    sales: {
+                        where: (0, product_1.activeSaleWhere)(now),
+                        orderBy: { discountValue: "desc" },
+                        take: 1,
+                    },
+                },
+            },
+        },
     });
-    return rows;
+    return favs.map((fp) => {
+        const formatted = (0, product_1.formatProductRecord)(fp.product, {
+            includeSaleDates: true,
+            isLiked: true,
+        });
+        return {
+            ...formatted,
+            created_at: fp.createdAt.toISOString(),
+        };
+    });
 }
 async function deleteFavourite(productId, userId) {
-    const res = await (0, helper_1.query)(`DELETE FROM favouriteProducts WHERE userId = :userId AND productId = :productId`, {
-        userId,
-        productId,
+    await prisma_1.default.favouriteProduct.deleteMany({
+        where: {
+            userId,
+            productId,
+        },
     });
 }
 async function findMyCommentsWithProducts(userId) {
-    const rows = await (0, helper_1.query)(`SELECT p.*, pc.id as commentId, pc.comment, pc.created_at as commentCreatedAt
-    FROM products as p
-    JOIN productComments as pc ON pc.userId = :userId AND pc.productId = p.id`, {
-        userId,
+    const now = new Date();
+    const comments = await prisma_1.default.productComment.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        include: {
+            product: {
+                include: {
+                    sales: {
+                        where: (0, product_1.activeSaleWhere)(now),
+                        orderBy: { discountValue: "desc" },
+                        take: 1,
+                    },
+                    favourites: {
+                        where: { userId },
+                        select: { id: true },
+                    },
+                },
+            },
+        },
     });
-    return rows;
+    return comments.map((pc) => {
+        const formatted = (0, product_1.formatProductRecord)(pc.product, {
+            includeSaleDates: true,
+            isLiked: pc.product.favourites.length > 0,
+        });
+        return {
+            ...formatted,
+            commentId: pc.id,
+            comment: pc.comment,
+            commentCreatedAt: pc.createdAt.toISOString(),
+        };
+    });
 }
 async function updateComment(commentId, userId, comment) {
-    const res = await (0, helper_1.query)(`SELECT * FROM productComments WHERE userId = :userId AND id = :commentId`, {
-        userId,
-        commentId,
+    const res = await prisma_1.default.productComment.updateMany({
+        where: {
+            id: commentId,
+            userId,
+        },
+        data: {
+            comment,
+        },
     });
-    if (res.length <= 0)
+    if (res.count === 0) {
         throw new Error("comment not found");
-    await (0, helper_1.query)(`UPDATE productComments SET comment = :comment WHERE id = :commentId`, {
-        commentId,
-        comment,
-    });
+    }
 }
 async function deleteOnCartProduct(id, userId) {
-    await (0, helper_1.query)(`DELETE FROM inCartProducts WHERE userId = :userId AND id = :id`, {
-        userId,
-        id,
+    await prisma_1.default.inCartProduct.deleteMany({
+        where: {
+            userId,
+            id,
+        },
     });
 }
 async function checkIfUserHasProduct(id, userId) {
-    const rows = await (0, helper_1.query)(`SELECT * FROM inCartProducts WHERE id = :id AND userId = :userId`, {
-        id,
-        userId,
+    return prisma_1.default.inCartProduct.findMany({
+        where: {
+            id,
+            userId,
+        },
     });
-    return rows;
 }
 async function SendMessage(message, userId) {
-    await (0, helper_1.query)(`INSERT INTO submittedMessages (userId, message) 
-      VALUES (:userId, :message)`, {
-        userId,
-        message,
+    await prisma_1.default.submittedMessage.create({
+        data: {
+            userId,
+            message,
+        },
     });
 }

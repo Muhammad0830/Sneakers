@@ -19,8 +19,7 @@ import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import Image from "next/image";
 import { notFound, useParams } from "next/navigation";
-import React, { useEffect, useRef, useState } from "react";
-import LocalData from "@/data_frontend/data.json";
+import React, { useEffect, useState } from "react";
 import { useApiMutation } from "@/hooks/useApiMutation";
 import { useAuth } from "@/context/AuthContext";
 import AddToCart from "@/components/AddToCart";
@@ -36,10 +35,6 @@ const ProductIdClient = () => {
   const { theme } = useTheme();
   const [width, setWidth] = useState(0);
   const [product, setProduct] = useState<Product>();
-  const hasErrorRef = useRef(false);
-  const LocalProduct: Product | undefined = LocalData.products.find(
-    (p) => p.id === Number(id)
-  );
   const [liked, setLiked] = useState(false);
   const [rated, setRated] = useState(false);
   const [addedToCart, setAddedToCart] = useState(0);
@@ -129,15 +124,9 @@ const ProductIdClient = () => {
       }
       if (data.comments) setComments(data.comments);
     } else {
-      setProduct(LocalProduct);
+      setProduct(undefined);
     }
-  }, [data, LocalProduct]);
-
-  useEffect(() => {
-    if (isError && !hasErrorRef.current) {
-      hasErrorRef.current = true;
-    }
-  }, [isError]);
+  }, [data]);
 
   useEffect(() => {
     if (isLoading) showLoadingToast("Loading the data");
@@ -327,8 +316,22 @@ const ProductIdClient = () => {
 
   if (!id) return notFound();
 
-  if (!product) {
-    return;
+  if (isError || !product) {
+    return (
+      <div className="mt-8 lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px]">
+        <div className="p-6 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <span className="text-base font-medium text-red-600 dark:text-red-400">
+            Unable to load this product from the server.
+          </span>
+          <button
+            onClick={() => refetch()}
+            className="px-3 py-1.5 rounded-sm bg-primary text-white font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

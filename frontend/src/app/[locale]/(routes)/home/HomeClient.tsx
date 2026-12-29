@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import TestimonialCard from "@/components/TestimonialCard";
 import { AboutCardType, TestimonialType, Trending } from "@/types/types";
-import localData from "@/data_frontend/data.json";
 import { useApiMutation } from "@/hooks/useApiMutation";
 import { useCustomToast } from "@/context/CustomToastContext";
 import { useAuth } from "@/context/AuthContext";
@@ -89,27 +88,28 @@ const HomeClient = () => {
   const t = useTranslations("Home");
   const toastT = useTranslations("Toast");
 
-  const { data: testimonialsApi = [] } = useApiQuery<TestimonialType[]>(
-    "/sneakers/testimonials",
-    { key: "Testimonials" }
-  );
+  const {
+    data: testimonialsApi = [],
+    isError: testimonialsError,
+    refetch: refetchTestimonials,
+  } = useApiQuery<TestimonialType[]>("/sneakers/testimonials", {
+    key: "Testimonials",
+  });
 
-  const { data: productsApi = [], error } = useApiQuery<Trending[]>(
-    "/sneakers/trending",
-    { key: "Trending" }
-  );
+  const {
+    data: productsApi = [],
+    error,
+    isError: trendingError,
+    refetch: refetchTrending,
+  } = useApiQuery<Trending[]>("/sneakers/trending", { key: "Trending" });
 
   const { mutate: handleSendMessage } = useApiMutation<
     { message: string },
     { message: string }
   >("/user/contactMessage", "post");
 
-  // checking the backend working or not
-  const testimonials: TestimonialType[] =
-    testimonialsApi?.length > 0 ? testimonialsApi : localData.testimonials;
-
-  const products: Trending[] =
-    productsApi?.length > 0 ? productsApi : localData.trending;
+  const testimonials: TestimonialType[] = testimonialsApi;
+  const products: Trending[] = productsApi;
 
   useEffect(() => {
     const handleResize = () => {
@@ -146,7 +146,7 @@ const HomeClient = () => {
   }
 
   const handleClick = (newIndex: number) => {
-    if (isAnimating) return;
+    if (isAnimating || products.length === 0) return;
 
     let updatedIndex = newIndex;
 
@@ -193,6 +193,19 @@ const HomeClient = () => {
 
   return (
     <div className="h-full">
+      {trendingError ? (
+        <div className="mx-4 sm:mx-16 mt-4 p-4 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="text-sm sm:text-base text-red-600 dark:text-red-400">
+            Unable to load trending products from the server.
+          </span>
+          <button
+            onClick={() => refetchTrending()}
+            className="px-3 py-1 rounded-sm bg-primary text-white text-sm font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
       {/* main */}
       <div className="relative z-10 lg:min-h-[80vh] min-h-[60vh] w-full flex sm:flex-row flex-col overflow-hidden sm:px-16 px-4 mb-16">
         <EmblaCarousel
@@ -470,6 +483,19 @@ const HomeClient = () => {
         <div className="text-4xl font-bold text-center ">
           {t("Testimonials")}
         </div>
+        {testimonialsError ? (
+          <div className="mt-6 p-4 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <span className="text-sm sm:text-base text-red-600 dark:text-red-400">
+              Unable to load testimonials from the server.
+            </span>
+            <button
+              onClick={() => refetchTestimonials()}
+              className="px-3 py-1 rounded-sm bg-primary text-white text-sm font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
         <div className="w-full flex sm:flex-row sm:px-0 px-5 flex-col sm:items-start items-center gap-15 relative mt-10">
           <div className="relative z-20 sm:w-1/2 min-w-[280px] max-w-[75%] flex flex-col gap-3 py-8 rounded-2xl bg-varWhite/70 backdrop-blur-xs px-4">
             <h1 className="lg:text-2xl md:text-xl text-lg font-bold sm:text-start text-center">
