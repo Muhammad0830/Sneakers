@@ -32,7 +32,7 @@ const ProfileButton = ({ user }: { user: User }) => {
     };
   }, [open]);
 
-  const profileText = user?.user.name
+  const profileText = (user?.user?.name || "U")
     .split(" ")
     .map((n: string, index: number) => (index < 2 ? n[0] : null)) // get first letters of first two words
     .filter(Boolean) // remove null values
@@ -40,7 +40,7 @@ const ProfileButton = ({ user }: { user: User }) => {
 
   const handleLogout = async () => {
     await logout();
-    router.push("/auth?mode=login");
+    router.push("/auth?mode=signin");
   };
 
   return (

@@ -251,12 +251,12 @@ const HomeClient = () => {
                 style={{
                   transform: `translateX(${translateX}px) translateY(${translateY}px) scale(${scale}) rotate(${rotate}deg)`,
                   zIndex: 10 - distance,
-                  opacity: distance >= 1 ? 0.8 : distance > 1 ? 0 : 1,
+                  opacity: distance > 1 ? 0 : distance === 1 ? 0.8 : 1,
                   filter:
-                    distance >= 1
-                      ? "blur(2px)"
-                      : distance > 1
+                    distance > 1
                       ? "blur(5px)"
+                      : distance === 1
+                      ? "blur(2px)"
                       : "blur(0px)",
                 }}
               >
@@ -326,8 +326,7 @@ const HomeClient = () => {
                   <Check size={20} color="var(--primary)" />
                 </div>
                 <p>
-                  {t("we return money within")}
-                  {t("14 days")}
+                  {t("we return money within")} {t("14 days")}
                 </p>
               </div>
               <div className="flex gap-1 items-start">
@@ -359,7 +358,7 @@ const HomeClient = () => {
             </div>
             <div className="text-center mb-2">
               <span className="text-3xl font-bold">$2.99</span>
-              <span className="text-xl font-normal">/{t("Sneakers Pro")}</span>
+              <span className="text-xl font-normal">/{t("Month")}</span>
             </div>
             <div className="flex flex-col gap-1 border-t-1 border-gray-500/70 pt-2">
               <div className="flex gap-1 items-start">
@@ -400,8 +399,7 @@ const HomeClient = () => {
                   <Check size={20} color="var(--primary)" />
                 </div>
                 <p>
-                  {t("split your payments for")}
-                  {t("2 Months")}
+                  {t("split your payments for")} {t("2 Months")}
                 </p>
               </div>
             </div>
@@ -534,7 +532,7 @@ const HomeClient = () => {
                         backgroundColor:
                           currentIndex === index
                             ? "var(--primary)"
-                            : "var(--primary)/0",
+                            : "transparent",
                       }}
                       key={index}
                       onClick={() => handleLeftRight(index)}
@@ -587,15 +585,19 @@ const HomeClient = () => {
               </span>
             </h3>
             <div className="sm:flex flex-row sm:justify-start items-center gap-4 justify-center hidden">
-              <Button wrapperClassName="hover-trigger" isLinkButton>
-                {t("Sign Up")}
-              </Button>
-              <Button
-                wrapperClassName="hover-target duration-300 transition-translate"
-                isLinkButton
-              >
-                {t("Sign In")}
-              </Button>
+              <Link href="/auth?mode=signup">
+                <Button wrapperClassName="hover-trigger" isLinkButton>
+                  {t("Sign Up")}
+                </Button>
+              </Link>
+              <Link href="/auth?mode=signin">
+                <Button
+                  wrapperClassName="hover-target duration-300 transition-translate"
+                  isLinkButton
+                >
+                  {t("Sign In")}
+                </Button>
+              </Link>
             </div>
           </div>
           <div className="flex-1 flex flex-col gap-4">
@@ -686,15 +688,19 @@ const HomeClient = () => {
               </span>
             </h3>
             <div className="flex flex-row sm:justify-start items-center gap-4 justify-center sm:hidden">
-              <Button wrapperClassName="hover-trigger" isLinkButton>
-                {t("Sign Up")}
-              </Button>
-              <Button
-                wrapperClassName="hover-target duration-300 transition-translate"
-                isLinkButton
-              >
-                {t("Sign In")}
-              </Button>
+              <Link href="/auth?mode=signup">
+                <Button wrapperClassName="hover-trigger" isLinkButton>
+                  {t("Sign Up")}
+                </Button>
+              </Link>
+              <Link href="/auth?mode=signin">
+                <Button
+                  wrapperClassName="hover-target duration-300 transition-translate"
+                  isLinkButton
+                >
+                  {t("Sign In")}
+                </Button>
+              </Link>
             </div>
           </div>
         </div>

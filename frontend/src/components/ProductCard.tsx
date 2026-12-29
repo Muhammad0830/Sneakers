@@ -51,8 +51,8 @@ const ProductCard = ({
   const { user } = useAuth();
 
   useEffect(() => {
-    if (product.comments && product.comments.length > 0) setCommented(true);
-    if (product.is_liked !== undefined) setLiked(product.is_liked);
+    setCommented(Boolean(product.comments && product.comments.length > 0));
+    setLiked(Boolean(product.is_liked));
   }, [product]);
 
   const warnAboutSignIn = () => {
@@ -300,33 +300,35 @@ const ProductCard = ({
                   <Star size={12} color="yellow" fill="yellow" /> {rating} / 5
                 </div>
                 <div className="rounded-md bg-white dark:bg-black px-1 text-sm">
-                  {product.reviews.length} reviews
+                  {product.reviews?.length ?? 0} reviews
                 </div>
               </div>
               <div className="flex items-center gap-2 justify-center">
-                {colors.map((color, index) => {
-                  if (index < 6) {
-                    return (
-                      <div
-                        style={{
-                          backgroundColor: color,
-                        }}
-                        className={`w-4 h-4 rounded-full border border-black`}
-                        key={index}
-                      ></div>
-                    );
-                  }
-                })}
+                {Array.isArray(colors) &&
+                  colors.map((color, index) => {
+                    if (index < 6) {
+                      return (
+                        <div
+                          style={{
+                            backgroundColor: color,
+                          }}
+                          className={`w-4 h-4 rounded-full border border-black`}
+                          key={index}
+                        ></div>
+                      );
+                    }
+                  })}
               </div>
               <div className="flex items-center justify-center gap-1">
-                {sizes.map((size, index) => (
-                  <span
-                    className="bg-white dark:bg-black px-1 rounded-md text-sm"
-                    key={index}
-                  >
-                    {size}
-                  </span>
-                ))}
+                {Array.isArray(sizes) &&
+                  sizes.map((size, index) => (
+                    <span
+                      className="bg-white dark:bg-black px-1 rounded-md text-sm"
+                      key={index}
+                    >
+                      {size}
+                    </span>
+                  ))}
               </div>
             </div>
           </div>

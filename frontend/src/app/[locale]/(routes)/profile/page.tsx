@@ -88,18 +88,34 @@ const Profile = () => {
     refetch,
   } = useApiQuery<User>("/user/me", { key: ["User"] });
 
-  const { data: favouritesData, isLoading: favouritesLoading } = useApiQuery<{
+  const {
+    data: favouritesData,
+    isLoading: favouritesLoading,
+    refetch: refetchFavourites,
+  } = useApiQuery<{
     data: Product[];
-  }>("/user/favourites", { key: ["Sneakers"] });
+  }>("/user/favourites", {
+    key: ["Favourites"],
+    enabled: Boolean(user?.user?.id),
+  });
 
   const {
     data: myCommentsData,
     isLoading: myCommentsLoading,
     refetch: refetchMyComments,
-  } = useApiQuery<MyComments[]>("/user/myComments", { key: ["MyComments"] });
+  } = useApiQuery<MyComments[]>("/user/myComments", {
+    key: ["MyComments"],
+    enabled: Boolean(user?.user?.id),
+  });
 
   useEffect(() => {
-    if (user) setName(user.user.name);
+    if (!isLoading && !user) {
+      router.push("/auth?mode=signin");
+    }
+  }, [isLoading, user, router]);
+
+  useEffect(() => {
+    if (user?.user?.name) setName(user.user.name);
   }, [user]);
 
   useEffect(() => {
@@ -107,12 +123,12 @@ const Profile = () => {
     if (myCommentsData) setMyComments(myCommentsData);
   }, [favouritesData, myCommentsData]);
 
-  if (isLoading || favouritesLoading || myCommentsLoading)
+  if (isLoading || (user && (favouritesLoading || myCommentsLoading)))
     return <div>Loading...</div>;
 
-  if (!user) return router.push("/auth?mode=signin");
+  if (!user) return null;
 
-  const ProfileText = user.user.name
+  const ProfileText = (user.user.name || "U")
     .split(" ")
     .map((l) => l[0])
     .filter((l, index) => index < 3 && l !== " ")
@@ -149,7 +165,7 @@ const Profile = () => {
       {
         onSuccess: () => {
           showToast("success", toastT("Deleted Successfully"));
-          refetch();
+          refetchFavourites();
           setFavourites((prev) => prev.filter((f) => f.id !== id));
         },
         onError: (data) => {
@@ -167,7 +183,7 @@ const Profile = () => {
         {
           onSuccess: () => {
             showToast("success", toastT("Deleted Successfully"));
-            refetch();
+            refetchMyComments();
             setMyComments((prev) => prev.filter((c) => c.id !== commentId));
           },
           onError: (data) => {

@@ -94,10 +94,11 @@ const CartClient = () => {
     const selectedOnCartProducts = onCartProducts?.filter((p) =>
       selected.includes(p.id)
     );
-    if (selectedOnCartProducts?.length > 0) {
-      localStorage.setItem("cartItems", JSON.stringify(selectedOnCartProducts));
-      setCartItems(selectedOnCartProducts);
-    }
+    localStorage.setItem(
+      "cartItems",
+      JSON.stringify(selectedOnCartProducts || [])
+    );
+    setCartItems(selectedOnCartProducts || []);
   }, [selected, onCartProducts]); // eslint-disable-line
 
   const handleDelete = (id: number) => {
@@ -121,15 +122,15 @@ const CartClient = () => {
     );
   };
 
-  const handleLikeAction = (id: number) => {
+  const handleLikeAction = (productId: number) => {
     likeProduct(
-      { id },
+      { id: productId },
       {
         onSuccess: (data) => {
           refetch();
           setOnCartProducts((prev) =>
             prev.map((p) =>
-              p.id === id
+              p.product.id === productId
                 ? {
                     ...p,
                     product: { ...p.product, is_liked: !p.product.is_liked },
@@ -178,12 +179,9 @@ const CartClient = () => {
 
   const checkAllProductsSelected = () => {
     if (onCartProducts?.length > 0) {
-      const allSelected = onCartProducts.map((p) =>
-        selected.includes(p.id) ? true : false
-      );
-      const isAllSelected = allSelected.includes(false);
-      return !isAllSelected;
+      return onCartProducts.every((p) => selected.includes(p.id));
     }
+    return false;
   };
 
   const selectedProducts = onCartProducts

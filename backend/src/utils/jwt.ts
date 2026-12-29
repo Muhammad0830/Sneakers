@@ -2,8 +2,10 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 dotenv.config();
 
-const ACCESS_SECRET = process.env.ACCESS_TOKEN_SECRET!;
-const REFRESH_SECRET = process.env.REFRESH_TOKEN_SECRET!;
+const ACCESS_SECRET =
+  process.env.ACCESS_TOKEN_SECRET || process.env.JWT_SECRET || "dev_access_secret";
+const REFRESH_SECRET =
+  process.env.REFRESH_TOKEN_SECRET || process.env.JWT_SECRET || "dev_refresh_secret";
 const ACCESS_EXPIRES = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_EXPIRES = process.env.REFRESH_TOKEN_EXPIRES_IN || "7d";
 

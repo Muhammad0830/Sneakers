@@ -69,7 +69,7 @@ authRouter.post("/signup", (0, express_validator_1.body)("email").isEmail(), (0,
         res.cookie(COOKIE_NAME, refreshToken, {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
             maxAge: REFRESH_EXPIRES_MS,
         });
         return res
@@ -104,7 +104,7 @@ authRouter.post("/login", (0, express_validator_1.body)("email").isEmail(), (0, 
         res.cookie(COOKIE_NAME, refreshToken, {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
             maxAge: REFRESH_EXPIRES_MS,
         });
         return res.json({
@@ -154,7 +154,8 @@ authRouter.post("/refresh", async (req, res) => {
         res.cookie(COOKIE_NAME, newRefreshToken, {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+            path: "/",
             maxAge: REFRESH_EXPIRES_MS,
         });
         return res.json({ accessToken: newAccessToken });
@@ -172,7 +173,7 @@ authRouter.post("/logout", async (req, res) => {
         }
         res.clearCookie(COOKIE_NAME, {
             httpOnly: true,
-            sameSite: "lax",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
             secure: process.env.NODE_ENV === "production",
         });
         return res.json({ success: true });

@@ -19,16 +19,18 @@ export function useApiMutation<
   return useMutation<TResponse, Error, TVariables>({
     mutationFn: async (data: TVariables) => {
       const finalUrl = typeof url === "function" ? url(data) : url;
-      const response = await api[method]<TResponse>(finalUrl, data);
+      const response =
+        method === "delete"
+          ? await api.delete<TResponse>(finalUrl)
+          : await api[method]<TResponse>(finalUrl, data);
       return response.data;
     },
-    onError: (error: any) => { // eslint-disable-line
+    onError: () => {
       showToast(
         "error",
         toastT("Failed to perform the action"),
         toastT("Internal server error")
       );
-      throw new Error(error.message);
     },
   });
 }

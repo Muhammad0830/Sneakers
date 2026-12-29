@@ -8,14 +8,18 @@ userRouter.get(
   "/me",
   requireAuth as any,
   async (req: AuthRequest, res: any) => {
-    const userId = req.user?.userId;
-    if (!userId) return res.status(401).json({ message: "Unauthorized" });
-    const user = await UserModel.findUserById(userId);
-    if (!user) return res.status(404).json({ message: "User not found" });
+    try {
+      const userId = req.user?.userId;
+      if (!userId) return res.status(401).json({ message: "Unauthorized" });
+      const user = await UserModel.findUserById(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
 
-    // Do not send password_hash
-    const { password_hash, ...safe } = user;
-    return res.json({ user: safe });
+      // Do not send password_hash
+      const { password_hash, ...safe } = user;
+      return res.json({ user: safe });
+    } catch (err: any) {
+      return res.status(500).json({ message: err.message });
+    }
   }
 );
 
@@ -31,10 +35,10 @@ userRouter.get(
       const favourites = await UserModel.findFavourites(userId);
 
       return res.status(200).json({
-        data: favourites.map((favourite, index) => ({
+        data: favourites.map((favourite) => ({
           ...favourite,
-          color: favourite.color.split(", "),
-          size: favourite.size.split(", "),
+          color: favourite.color ? favourite.color.split(", ") : [],
+          size: favourite.size ? favourite.size.split(", ") : [],
           is_liked: 1,
         })),
       });
@@ -138,14 +142,15 @@ userRouter.put(
   requireAuth as any,
   async (req: any, res: any) => {
     try {
-      const { id, comment } = req.body;
+      const commentId = parseInt(req.params.id as string) || req.body.id;
+      const { comment } = req.body;
       const userId = req.user?.userId;
 
-      if (!id || !userId || !comment) {
+      if (!commentId || !userId || !comment) {
         return res.status(400).json({ message: "invalid request" });
       }
 
-      await UserModel.updateComment(id, userId, comment);
+      await UserModel.updateComment(commentId, userId, comment);
 
       return res.status(200).json({ message: "success" });
     } catch (err: any) {

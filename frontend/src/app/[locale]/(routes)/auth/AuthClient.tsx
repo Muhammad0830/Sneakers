@@ -35,7 +35,9 @@ export default function AuthClient() {
   const router = useRouter();
 
   useEffect(() => {
-    setMode(modeFromUrl === "signin" ? "signin" : "signup");
+    const resolvedMode = modeFromUrl === "signin" ? "signin" : "signup";
+    setMode(resolvedMode);
+    setCustomMode(resolvedMode);
   }, [modeFromUrl]);
 
   useEffect(() => {
@@ -147,7 +149,7 @@ export default function AuthClient() {
                 <input
                   onChange={(e) => setEmail(e.target.value)}
                   value={email}
-                  type="text"
+                  type="email"
                   className="w-full h-full p-2"
                   placeholder={t("Email")}
                 />
@@ -156,10 +158,9 @@ export default function AuthClient() {
                 <input
                   onChange={(e) => setPassword(e.target.value)}
                   value={password}
-                  type="text"
+                  type="password"
                   className="w-full h-full p-2"
                   placeholder={t("Password")}
-                  security="true"
                 />
               </div>
               <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
@@ -170,7 +171,10 @@ export default function AuthClient() {
                 >
                   {t("Register")}
                 </Button>
-                <button className="flex-1  w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md">
+                <button
+                  type="button"
+                  className="flex-1  w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md"
+                >
                   <div>
                     <GoogleIconSVG />
                   </div>
@@ -217,7 +221,7 @@ export default function AuthClient() {
                 <input
                   onChange={(e) => setEmail(e.target.value)}
                   value={email}
-                  type="text"
+                  type="email"
                   className="w-full h-full p-2"
                   placeholder="Email"
                 />
@@ -226,7 +230,7 @@ export default function AuthClient() {
                 <input
                   onChange={(e) => setPassword(e.target.value)}
                   value={password}
-                  type="text"
+                  type="password"
                   className="w-full h-full p-2"
                   placeholder="Password"
                 />
@@ -239,7 +243,10 @@ export default function AuthClient() {
                 >
                   {t("Login")}
                 </Button>
-                <button className="flex-1 w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md">
+                <button
+                  type="button"
+                  className="flex-1 w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md"
+                >
                   <div className="flex">
                     <GoogleIconSVG />
                   </div>

@@ -85,6 +85,7 @@ const Page = () => {
           setExpiryDate("");
           setCvv("");
           setCartItems([]);
+          localStorage.removeItem("cartItems");
           showToast(
             "success",
             toastT("Successfull"),
@@ -118,6 +119,7 @@ const Page = () => {
 
   const checkAllFields = () => {
     return (
+      cartItems.length === 0 ||
       !name ||
       !phoneNumber ||
       !address ||
@@ -130,7 +132,7 @@ const Page = () => {
   };
 
   return (
-    <div className="lg:px-[60px] md:px-10 sm:-px-[30px] px-5 mb-4">
+    <div className="lg:px-[60px] md:px-10 sm:px-[30px] px-5 mb-4">
       <form
         onSubmit={handleSubmit}
         id="myForm"
@@ -187,11 +189,13 @@ const Page = () => {
                           {t("SubTotal")}
                         </div>
                         <div className="font-bold md:text-xl text-sm">
-                          {calcPrice(
-                            Number(cart.product.price),
-                            Number(cart.product.discount_value),
-                            cart.product.discount_type
-                          ) * cart.quantity}
+                          {(
+                            calcPrice(
+                              Number(cart.product.price),
+                              Number(cart.product.discount_value),
+                              cart.product.discount_type
+                            ) * cart.quantity
+                          ).toFixed(2)}
                           $
                         </div>
                       </div>
@@ -238,7 +242,7 @@ const Page = () => {
                 <div className="text-sm font-semibold">{t("Phone Number")}</div>
                 <PhoneInput
                   value={phoneNumber}
-                  onChange={(value) => setPhoneNumber(value)}
+                  onChange={(value) => setPhoneNumber(value || "")}
                   className="shadow-[0px_0px_0px_0px_var(--primary)] h-10 w-full rounded-sm border border-primary bg-white dark:bg-black"
                   placeholder={t("Phone Number")}
                 />

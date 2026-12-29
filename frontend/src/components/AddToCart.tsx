@@ -37,9 +37,7 @@ const AddToCart = ({
         (p) => p.size === selectedSize && p.color === selectedColor
       )[0]?.quantity || 0;
 
-    if (newQuantity) {
-      setAddedToCart(newQuantity);
-    }
+    setAddedToCart(newQuantity);
   }, [inCartProducts, showPlusMinusButtons, selectedSize, selectedColor]); // eslint-disable-line
 
   return (

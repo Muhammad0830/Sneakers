@@ -118,7 +118,7 @@ const NavBar = () => {
             </div>
             <div className="lg:text-lg text-md">
               {user ? (
-                <LinkComponent animated={"Cart" === pathName} href="/cart">
+                <LinkComponent animated={"cart" === pathName} href="/cart">
                   {t("Cart")}
                 </LinkComponent>
               ) : (
@@ -215,7 +215,7 @@ const NavBar = () => {
             >
               <Menu size={30} color="var(--color-varBlack)" />
             </SimpleButton>
-            {user && (width ? width <= 1024 : true) ? (
+            {user && (width ? width < 1024 : true) ? (
               <ProfileButton user={user} />
             ) : (
               <div className="text-md sm:hidden">
@@ -231,8 +231,8 @@ const NavBar = () => {
       {/* Menu */}
       <div
         className={`flex flex-col gap-3 z-50 absolute px-10 py-10 left-[0] ${
-          open ? "translate-t-[0%]" : "-translate-y-[100%]"
-        } transition:left duration-150 top-0 right-0 h-screen bg-varWhite lg:hidden`}
+          open ? "translate-y-[0%]" : "-translate-y-[100%]"
+        } transition-transform duration-150 top-0 right-0 h-screen bg-varWhite lg:hidden`}
       >
         <div className="flex justify-between">
           <div className="text-2xl font-bold">{logo}</div>

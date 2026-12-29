@@ -29,8 +29,12 @@ const ContactClient = () => {
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (user?.user?.id) {
+      if (messageValue.trim().length <= 0) {
+        showToast("warning", toastT("Please write at least one word"));
+        return;
+      }
       handleSendMessage(
-        { message: messageValue },
+        { message: messageValue.trim() },
         {
           onSuccess: () => {
             showToast("success", toastT("Your message has submitted"));

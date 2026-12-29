@@ -1,10 +1,14 @@
 import axios from "axios";
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:10000";
+
 let accessToken: string | null = null;
 let isLoggingOut = false;
 
 export const setAccessToken = (at: string) => {
   accessToken = at;
+  isLoggingOut = false;
 };
 
 export const clearAccessToken = () => {
@@ -12,7 +16,7 @@ export const clearAccessToken = () => {
 };
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:10000",
+  baseURL: API_BASE_URL,
   withCredentials: true,
 });
 
@@ -24,18 +28,30 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+const PROTECTED_ROUTES = ["/profile", "/cart", "/checkout", "/ordering"];
+
 // handle token refresh
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const originalRequest = error.config;
+    const requestUrl: string = originalRequest?.url || "";
+    const isAuthEndpoint =
+      requestUrl.includes("/auth/login") ||
+      requestUrl.includes("/auth/signup") ||
+      requestUrl.includes("/auth/refresh");
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthEndpoint
+    ) {
       originalRequest._retry = true;
 
       try {
         const res = await axios.post(
-          `${process.env.NEXT_PUBLIC_API_URL}/auth/refresh`,
+          `${API_BASE_URL}/auth/refresh`,
           {},
           { withCredentials: true }
         );
@@ -46,11 +62,18 @@ api.interceptors.response.use(
         return api(originalRequest);
         // eslint-disable-next-line
       } catch (err) {
-        if (!isLoggingOut) {
-          isLoggingOut = true;
-          if (window.location.pathname.includes("auth")) return;
-          window.location.href = "/auth?mode=signin";
+        clearAccessToken();
+        if (typeof window !== "undefined" && !isLoggingOut) {
+          const path = window.location.pathname;
+          const isProtectedPage = PROTECTED_ROUTES.some((route) =>
+            path.includes(route)
+          );
+          if (isProtectedPage && !path.includes("auth")) {
+            isLoggingOut = true;
+            window.location.href = "/auth?mode=signin";
+          }
         }
+        return Promise.reject(error);
       }
     }
 

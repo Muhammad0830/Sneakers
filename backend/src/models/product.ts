@@ -4,6 +4,12 @@ import { Product } from "../types/snaekers";
 
 export const LikeProduct = async (productId: number, userId: number) => {
   try {
+    const existing = await query<RowDataPacket[]>(
+      `SELECT id FROM favouriteProducts WHERE productId = :productId AND userId = :userId`,
+      { productId, userId }
+    );
+    if (existing.length > 0) return;
+
     await query(
       `INSERT INTO favouriteProducts (productId, userId) 
       VALUES (:productId, :userId)`,
@@ -147,64 +153,18 @@ export const RateProduct = async (
   }
 };
 
-export const calcProductRating = async (
-  productId: number,
-  userId: number,
-  rating: number
-) => {
+export const calcProductRating = async (productId: number) => {
   try {
-    const countResult = await query<RowDataPacket[]>(
-      `SELECT COUNT (*) as count FROM ratedProducts WHERE productId = :productId`,
+    const avgResult = await query<RowDataPacket[]>(
+      `SELECT COALESCE(ROUND(AVG(rating), 2), 0) AS avgRating FROM ratedProducts WHERE productId = :productId`,
       {
         productId,
       }
     );
-    const count = (countResult[0] as { count: number }).count;
-
-    const productCurrentRating = await query<RowDataPacket[]>(
-      `SELECT rating FROM products where id = :productId`,
-      {
-        productId,
-      }
-    );
-    const RatingValue = (
-      productCurrentRating[0] as {
-        rating: number;
-      }
-    ).rating;
-
-    const result = await query<RowDataPacket[]>(
-      `SELECT * FROM ratedProducts WHERE userId = :userId AND productId = :productId`,
-      {
-        userId,
-        productId,
-      }
-    );
-
-    let newAverageRating;
-
-    if (result.length > 0) {
-      const oldRatingResult = await query<RowDataPacket[]>(
-        `SELECT rating FROM ratedProducts WHERE productId = :productId AND userId = :userId`,
-        {
-          productId,
-          userId,
-        }
-      );
-      const oldRatingValue = (oldRatingResult[0] as { rating: number }).rating;
-
-      newAverageRating = (
-        Number(RatingValue) -
-        (Number(oldRatingValue) - rating) / count
-      ).toFixed(2);
-    } else {
-      newAverageRating = ((Number(RatingValue) + rating) / (count + 1)).toFixed(
-        2
-      );
-    }
+    const newAverageRating = (avgResult[0] as { avgRating: number }).avgRating;
 
     await query(
-      `UPDATE products SET rating = :newRating where id = :productId`,
+      `UPDATE products SET rating = :newRating WHERE id = :productId`,
       {
         newRating: newAverageRating,
         productId,
@@ -244,11 +204,18 @@ export const commentAboutProduct = async (
   }
 };
 
-export const deleteComment = async (commentId: number) => {
+export const deleteComment = async (commentId: number, userId: number) => {
   try {
-    await query(`DELETE FROM productComments WHERE id = :commentId`, {
-      commentId,
-    });
+    const res = await query<ResultSetHeader>(
+      `DELETE FROM productComments WHERE id = :commentId AND userId = :userId`,
+      {
+        commentId,
+        userId,
+      }
+    );
+    if (res.affectedRows === 0) {
+      throw new Error("comment not found");
+    }
   } catch (err: any) {
     throw new Error(err);
   }
@@ -333,6 +300,16 @@ export const placeAnOrder = async (
           cvv: cvv,
         }
       );
+
+      if (item.id) {
+        await query(
+          `DELETE FROM inCartProducts WHERE id = :cartId AND userId = :userId`,
+          {
+            cartId: item.id,
+            userId,
+          }
+        );
+      }
     }
   } catch (err: any) {
     throw new Error(err);

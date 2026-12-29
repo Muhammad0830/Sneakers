@@ -33,33 +33,39 @@ sneakersRouter.get("/", optionalAuth, async (req: any, res: any) => {
     const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
 
     const allowedSortFields = ["popular", "sale", "top", "new"];
-    let sortBy = "id";
+    let sortBy = "p.id";
     if (allowedSortFields.includes(req.query.sortBy as string)) {
-      if (req.query.sortBy === "new") sortBy = "created_at";
-      else if (req.query.sortBy === "top") sortBy = "rating";
-      else if (req.query.sortBy === "popular") sortBy = "JSON_LENGTH(reviews)";
+      if (req.query.sortBy === "new") sortBy = "p.created_at";
+      else if (req.query.sortBy === "top") sortBy = "p.rating";
+      else if (req.query.sortBy === "popular") sortBy = "JSON_LENGTH(p.reviews)";
       else if (req.query.sortBy === "sale") sortBy = "discount_value";
-      else sortBy = req.query.sortBy as string;
+      else sortBy = "p.id";
     }
 
     const order = req.query.order === "desc" ? "DESC" : "ASC";
+    const search = (req.query.search as string)?.trim();
 
     const whereClauses: string[] = [];
     const params: any = { limit, offset };
 
+    if (search) {
+      whereClauses.push(`(p.title LIKE :search OR p.description LIKE :search)`);
+      params.search = `%${search}%`;
+    }
+
     if (genders) {
       if (Array.isArray(genders)) {
-        whereClauses.push(`gender IN (:genders)`);
+        whereClauses.push(`p.gender IN (:genders)`);
         params.genders = genders;
       } else {
-        whereClauses.push(`gender = :gender`);
+        whereClauses.push(`p.gender = :gender`);
         params.gender = genders;
       }
     }
     if (colors) {
       if (Array.isArray(colors)) {
         const colorConditions = colors.map(
-          (c, i) => `FIND_IN_SET(:color${i}, REPLACE(color, ' ', ''))`
+          (c, i) => `FIND_IN_SET(:color${i}, REPLACE(p.color, ' ', ''))`
         );
         whereClauses.push(`(${colorConditions.join(" OR ")})`);
 
@@ -68,7 +74,7 @@ sneakersRouter.get("/", optionalAuth, async (req: any, res: any) => {
           params[`color${i}`] = c;
         });
       } else {
-        whereClauses.push(`FIND_IN_SET(:color, REPLACE(color, ' ', ''))`);
+        whereClauses.push(`FIND_IN_SET(:color, REPLACE(p.color, ' ', ''))`);
         params.color = colors;
       }
     }
@@ -76,24 +82,24 @@ sneakersRouter.get("/", optionalAuth, async (req: any, res: any) => {
     if (sizes) {
       if (Array.isArray(sizes)) {
         const sizeConditions = sizes.map(
-          (s, i) => `FIND_IN_SET(:size${i}, REPLACE(size, ' ', ''))`
+          (s, i) => `FIND_IN_SET(:size${i}, REPLACE(p.size, ' ', ''))`
         );
         whereClauses.push(`(${sizeConditions.join(" OR ")})`);
         sizes.forEach((s, i) => {
           params[`size${i}`] = s;
         });
       } else {
-        whereClauses.push(`FIND_IN_SET(:size, REPLACE(size, ' ', ''))`);
+        whereClauses.push(`FIND_IN_SET(:size, REPLACE(p.size, ' ', ''))`);
         params.size = sizes;
       }
     }
 
-    if (minPrice !== null) {
-      whereClauses.push(`price >= :minPrice`);
+    if (minPrice !== null && !Number.isNaN(minPrice)) {
+      whereClauses.push(`p.price >= :minPrice`);
       params.minPrice = minPrice;
     }
-    if (maxPrice !== null) {
-      whereClauses.push(`price <= :maxPrice`);
+    if (maxPrice !== null && !Number.isNaN(maxPrice)) {
+      whereClauses.push(`p.price <= :maxPrice`);
       params.maxPrice = maxPrice;
     }
 
@@ -116,12 +122,12 @@ sneakersRouter.get("/", optionalAuth, async (req: any, res: any) => {
 
       data = await query<Product[]>(
         `SELECT p.*,
-        case when f.id is not null then 1 else 0 end as is_liked,
+        MAX(CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END) AS is_liked,
         COALESCE(JSON_ARRAYAGG(JSON_OBJECT('comment', pc.comment)), JSON_ARRAY()) AS comments,
         MAX(s.discount_type) AS discount_type, MAX(s.discount_value) AS discount_value
         FROM products as p LEFT JOIN on_sale as s ON p.id = s.product_id 
         AND NOW() BETWEEN s.sale_from AND s.sale_to AND s.status = 'active'
-        left join favouriteProducts f on p.id = f.productId and f.userId = :userId
+        LEFT JOIN favouriteProducts f ON p.id = f.productId AND f.userId = :userId
         LEFT JOIN productComments pc ON p.id = pc.productId AND pc.userId = :userId
         ${whereSQL} GROUP BY p.id ORDER BY ${sortBy} ${order} LIMIT :limit OFFSET :offset`,
         params
@@ -131,38 +137,33 @@ sneakersRouter.get("/", optionalAuth, async (req: any, res: any) => {
     if (data.length === 0) {
       return res
         .status(200)
-        .json({ page, limit, total: 0, totalPages: 1, data: [] });
+        .json({ page, limit, total: 0, totalPages: 1, data: [], hasMore: false });
     }
 
     const totalResult = await query<any[]>(
-      `SELECT COUNT(*) as count FROM products ${whereSQL}`,
+      `SELECT COUNT(*) as count FROM products as p ${whereSQL}`,
       params
     );
     const total = (totalResult[0] as { count: number }).count;
     const totalPages = Math.ceil(total / limit);
-
-    const finalColors = data
-      .filter((item: any) => item.color)
-      .map((item: any) => item.color.split(", "));
-    const finalSizes = data
-      .filter((item: any) => item.size)
-      .map((item: any) => item.size.split(", "));
 
     res.status(200).json({
       page,
       limit,
       total,
       totalPages,
-      data: data.map((item: any, index) => ({
-        ...item,
-        color: finalColors[index],
-        size: finalSizes[index],
-        comments: userId
-          ? data[index].comments[0].comment
-            ? data[index].comments
-            : []
-          : [],
-      })),
+      data: data.map((item: any) => {
+        const rawComments = Array.isArray(item.comments) ? item.comments : [];
+        const validComments = userId
+          ? rawComments.filter((c: any) => c && c.comment !== null)
+          : [];
+        return {
+          ...item,
+          color: item.color ? item.color.split(", ") : [],
+          size: item.size ? item.size.split(", ") : [],
+          comments: validComments,
+        };
+      }),
       hasMore: fetchType === "scroll" ? offset + limit < total : false,
     });
   } catch (err: any) {
@@ -180,6 +181,9 @@ sneakersRouter.get(
   async (req: any, res: any) => {
     try {
       const id = parseInt(req.params.id as string);
+      if (Number.isNaN(id)) {
+        return res.status(400).json({ message: "invalid product id" });
+      }
       const userId = req.user?.userId ?? null;
 
       let data;
@@ -237,15 +241,15 @@ sneakersRouter.get(
         return res.status(404).json({ message: "no data found" });
       }
 
-      const finalColors = data[0].color.split(", ");
-      const finalSizes = data[0].size.split(", ");
+      const finalColors = data[0].color ? data[0].color.split(", ") : [];
+      const finalSizes = data[0].size ? data[0].size.split(", ") : [];
 
       res.status(200).json({
         ...data[0],
         color: finalColors,
         size: finalSizes,
-        inCartProducts,
-        comments,
+        inCartProducts: inCartProducts ?? [],
+        comments: comments ?? [],
       });
     } catch (err: any) {
       if (res.status) {
@@ -262,13 +266,13 @@ sneakersRouter.get("/trending", async (req: any, res: any) => {
     const data = await query<Trending[]>("SELECT * FROM trending");
 
     if (data.length <= 0) {
-      res.status(404).json({ message: "no data found" });
+      return res.status(404).json({ message: "no data found" });
     }
 
-    res.status(200).json(data);
+    return res.status(200).json(data);
   } catch (err: any) {
     if (res.status) {
-      res.status(500).json({ message: err.message });
+      return res.status(500).json({ message: err.message });
     } else {
       throw new Error(err.message);
     }
@@ -439,46 +443,57 @@ sneakersRouter.post(
   }
 );
 
-sneakersRouter.post("/product/rate", async (req: any, res: any) => {
-  try {
-    const { id, userId, rating } = req.body;
+sneakersRouter.post(
+  "/product/rate",
+  requireAuth as any,
+  async (req: any, res: any) => {
+    try {
+      const { id, rating } = req.body;
+      const userId = req.user?.userId;
+      const numericRating = Number(rating);
 
-    if (!id || !userId || !rating) {
-      return res.status(400).json({ message: "invalid request" });
-    }
+      if (!id || !userId || !numericRating || numericRating < 1 || numericRating > 5) {
+        return res.status(400).json({ message: "invalid request" });
+      }
 
-    await calcProductRating(id, userId, rating);
+      await RateProduct(id, userId, numericRating);
+      await calcProductRating(id);
 
-    await RateProduct(id, userId, rating);
-
-    return res.status(200).json({ message: "success" });
-  } catch (err: any) {
-    if (res.status) {
-      res.status(500).json({ message: err.message });
-    } else {
-      throw new Error(err.message);
-    }
-  }
-});
-
-sneakersRouter.post("/product/comment", async (req: any, res: any) => {
-  try {
-    const { id, userId, comment } = req.body;
-
-    if (!id || !userId || !comment) {
-      return res.status(400).json({ message: "invalid request" });
-    }
-    await commentAboutProduct(id, userId, comment);
-
-    return res.status(200).json({ message: "success" });
-  } catch (err: any) {
-    if (res.status) {
-      res.status(500).json({ message: err.message });
-    } else {
-      throw new Error(err.message);
+      return res.status(200).json({ message: "success" });
+    } catch (err: any) {
+      if (res.status) {
+        res.status(500).json({ message: err.message });
+      } else {
+        throw new Error(err.message);
+      }
     }
   }
-});
+);
+
+sneakersRouter.post(
+  "/product/comment",
+  requireAuth as any,
+  async (req: any, res: any) => {
+    try {
+      const { id, comment } = req.body;
+      const userId = req.user?.userId;
+
+      if (!id || !userId || !comment || !String(comment).trim()) {
+        return res.status(400).json({ message: "invalid request" });
+      }
+      await commentAboutProduct(id, userId, String(comment).trim());
+
+      return res.status(200).json({ message: "success" });
+    } catch (err: any) {
+      if (res.status) {
+        res.status(500).json({ message: err.message });
+      } else {
+        throw new Error(err.message);
+      }
+    }
+  }
+);
+
 sneakersRouter.post(
   "/placeOrder",
   requireAuth as any,
@@ -505,7 +520,8 @@ sneakersRouter.post(
         !cardNumber ||
         !expiryDate ||
         !cvv ||
-        !cartItems
+        !Array.isArray(cartItems) ||
+        cartItems.length === 0
       ) {
         return res.status(400).json({ message: "invalid request" });
       }
@@ -542,11 +558,12 @@ sneakersRouter.delete(
   async (req: any, res: any) => {
     try {
       const id = parseInt(req.params.id as string);
+      const userId = req.user?.userId;
 
-      if (!id) {
+      if (!id || !userId) {
         return res.status(400).json({ message: "invalid request" });
       }
-      await deleteComment(id);
+      await deleteComment(id, userId);
 
       return res.status(200).json({ message: "success" });
     } catch (err: any) {

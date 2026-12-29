@@ -67,7 +67,7 @@ const ProductIdClient = () => {
 
   const { data, isLoading, isError, refetch } = useApiQuery<Product>(
     `/sneakers/product/${id}`,
-    { key: "Sneakers" }
+    { key: ["Product", String(id)] }
   );
 
   const { mutate: likeProduct } = useApiMutation<
@@ -83,7 +83,7 @@ const ProductIdClient = () => {
   const { mutate: addToCart } = useApiMutation<
     ResponseProps,
     ProductIdClientMutateProps
-  >("/sneakers/product/addToCart", "post");
+  >("/sneakers/product/addtocart", "post");
 
   const { mutate: rateProduct } = useApiMutation<
     ResponseProps,
@@ -165,7 +165,7 @@ const ProductIdClient = () => {
       } else {
         setInCartProducts((prev) => [
           ...prev,
-          { size: selectedSize, color: selectedColor, quantity: 1 },
+          { size: selectedSize, color: selectedColor, quantity: newAddedToCart },
         ]);
       }
     }
@@ -254,6 +254,7 @@ const ProductIdClient = () => {
               toastT("Rated successfully")
             );
             setRated(true);
+            refetch();
           },
           onError: (data) => {
             showToast(
@@ -635,7 +636,7 @@ const ProductIdClient = () => {
                   onClick={() => {
                     setSelectedVariant(selectedVariant - 1);
                   }}
-                  className={`absolute left-0 trasnition-transform duration-200 flex items-center justify-center p-1.5 rounded-[50%] aspect-square bg-black/50 dark:bg-white/50 ${
+                  className={`absolute left-0 transition-transform duration-200 flex items-center justify-center p-1.5 rounded-[50%] aspect-square bg-black/50 dark:bg-white/50 ${
                     selectedVariant === 0
                       ? "opacity-50 hover:scale-100 cursor-default"
                       : "opacity-100 hover:scale-110 cursor-pointer"
@@ -651,7 +652,7 @@ const ProductIdClient = () => {
                   onClick={() => {
                     setSelectedVariant(selectedVariant + 1);
                   }}
-                  className={`absolute right-0 trasnition-all duration-200 flex items-center justify-center p-1.5 rounded-[50%] aspect-square bg-black/50 dark:bg-white/50 ${
+                  className={`absolute right-0 transition-all duration-200 flex items-center justify-center p-1.5 rounded-[50%] aspect-square bg-black/50 dark:bg-white/50 ${
                     selectedVariant === product.variants?.length - 1
                       ? "opacity-50 hover:scale-100 cursor-default"
                       : "opacity-100 hover:scale-110 cursor-pointer"
@@ -700,8 +701,6 @@ const ProductIdClient = () => {
                 </DialogTitle>
                 <div className="font-semibold grid lg:grid-cols-3 sm:grid-cols-2 grid-cols-1 items-start gap-1 md:overflow-x-visible overflow-x-scroll">
                   {product.reviews?.map((r, index) => {
-                    if (index >= 6) return;
-
                     return (
                       <div
                         key={index}

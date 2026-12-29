@@ -14,7 +14,7 @@ type AuthContextType = {
   loading: boolean;
   error: "login" | "signup" | "logout" | null;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setError: React.Dispatch<
     React.SetStateAction<"login" | "signup" | "logout" | null>

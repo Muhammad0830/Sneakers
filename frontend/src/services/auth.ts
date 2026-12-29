@@ -11,15 +11,9 @@ export async function registerUser(data: {
 }
 
 export async function loginUser(data: { email: string; password: string }) {
-  try {
-    const res = await api.post("/auth/login", data);
-    setAccessToken(res.data.accessToken);
-    return res.data;
-    // eslint-disable-next-line
-  } catch (err: any) {
-    const message = err.message;
-    console.error("login failed", message);
-  }
+  const res = await api.post("/auth/login", data);
+  setAccessToken(res.data.accessToken);
+  return res.data;
 }
 
 export async function logoutUser() {

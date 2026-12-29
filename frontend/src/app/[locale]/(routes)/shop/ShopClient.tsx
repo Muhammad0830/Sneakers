@@ -166,7 +166,7 @@ export default function ShopClient() {
   const { user } = useAuth();
 
   useEffect(() => {
-    if (useLocal) setPage(1);
+    if (useLocal) setLocalPage(1);
     else setPage(1);
   }, [appliedFilters, selectedFilter, useLocal]);
 
@@ -680,8 +680,12 @@ export default function ShopClient() {
 
       <div className="sm:flex hidden justify-between items-center w-full md:translate-y-4 translate-y-2">
         <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
-          {t("Visible products:")} {t("From")} {(page - 1) * limit + 1}{" "}
-          {t("to")} {page === totalPages ? total : page * limit}
+          {t("Visible products:")} {t("From")}{" "}
+          {total === 0 ? 0 : ((useLocal ? localPage : page) - 1) * limit + 1}{" "}
+          {t("to")}{" "}
+          {(useLocal ? localPage : page) === totalPages
+            ? total
+            : Math.min((useLocal ? localPage : page) * limit, total)}
         </div>
         <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
           {t("Total:")} {t("products available!", { count: total })}
@@ -748,7 +752,7 @@ export default function ShopClient() {
                 handlePrev();
               }}
               className={`h-10 flex items-center justify-center ${
-                page === 1 && localPage === 1 ? "bg-primary/50" : ""
+                (useLocal ? localPage : page) === 1 ? "bg-primary/50" : ""
               } sm:text-md text-sm`}
             >
               {t("Previous")}
