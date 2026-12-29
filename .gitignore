@@ -1,7 +1,14 @@
+# Environment secrets (never commit)
+.env
+.env.*
+!.env.example
+
 # AI / Agent memory & instruction files
 GEMINI.md
 AGENTS.md
 CLAUDE.md
+skills-lock.json
 .agent/
 .agents/
 .gemini/
+

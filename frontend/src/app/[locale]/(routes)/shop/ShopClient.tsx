@@ -26,7 +26,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import MobileFilterSort from "@/components/MobileFilterComponent";
-import localData from "@/data_frontend/data.json";
 import { useCustomToast } from "@/context/CustomToastContext";
 import { useTranslations } from "next-intl";
 import ShopPageFilterPopOver from "@/components/ShopPageFilterPopOver";
@@ -157,18 +156,14 @@ export default function ShopClient() {
   const [page, setPage] = useState(1);
   const limit = 12;
   const { showToast, showLoadingToast, hideLoadingToast } = useCustomToast();
-  const hasShownDummyInfo = useRef(false);
-  const [useLocal, setUseLocal] = useState(false);
-  const [localPage, setLocalPage] = useState(1);
   const t = useTranslations("Shop");
   const toastT = useTranslations("Toast");
   const parentRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
 
   useEffect(() => {
-    if (useLocal) setLocalPage(1);
-    else setPage(1);
-  }, [appliedFilters, selectedFilter, useLocal]);
+    setPage(1);
+  }, [appliedFilters, selectedFilter]);
 
   const queryString = buildQueryString(
     appliedFilters,
@@ -181,35 +176,20 @@ export default function ShopClient() {
     `/sneakers/?${queryString}`,
     {
       key: ["Sneakers", page, limit, queryString],
-      enabled: !useLocal,
     }
   );
 
   useEffect(() => {
-    if (isError) {
-      setUseLocal(true);
-    }
-  }, [isError]);
-
-  // loading and dummt data working toast
-  useEffect(() => {
-    // loading
     if (isLoading) {
       showLoadingToast(t("Loading the data"));
     } else {
       setTimeout(() => hideLoadingToast(), 1000);
     }
-
-    // dummy data
-    if (!isLoading && !data && !hasShownDummyInfo.current) {
-      showToast("info", toastT("Info"), toastT("Dummy data working"));
-      hasShownDummyInfo.current = true; // prevent duplicates
-    }
-  }, [data, isLoading]); // eslint-disable-line
+  }, [isLoading]); // eslint-disable-line
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [page, localPage]);
+  }, [page]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -229,29 +209,16 @@ export default function ShopClient() {
     };
   }, [selectedPopUp]);
 
-  const localDataProducts: Product[] = localData.products;
-  const localtotal = localDataProducts.length;
-  const localTotalPages = Math.ceil(localtotal / limit);
-
-  const localPageProducts = localDataProducts.slice(
-    (localPage - 1) * limit,
-    localPage * limit
-  );
-
-  const products = !useLocal && data?.data ? data.data : localPageProducts;
-  const totalPages =
-    !useLocal && data?.totalPages ? data?.totalPages : localTotalPages;
-  const total = !useLocal && data?.total ? data?.total : localtotal;
-  const isDummyDataWorking = products === localPageProducts;
+  const products: Product[] = data?.data ?? [];
+  const totalPages = data?.totalPages ?? 1;
+  const total = data?.total ?? 0;
 
   const handleNext = () => {
-    if (useLocal) setLocalPage((p) => Math.min(p + 1, localTotalPages));
-    else setPage((p) => Math.min(p + 1, totalPages ?? 1));
+    setPage((p) => Math.min(p + 1, totalPages));
   };
 
   const handlePrev = () => {
-    if (useLocal) setLocalPage((p) => Math.max(p - 1, 1));
-    else setPage((p) => Math.max(p - 1, 1));
+    setPage((p) => Math.max(p - 1, 1));
   };
 
   const toggleFilter = (
@@ -360,7 +327,7 @@ export default function ShopClient() {
                       showToast={showToast}
                       hasChanges={hasChanges}
                       arraysHaveSameValues={arraysHaveSameValues}
-                      isDummyDataWorking={isDummyDataWorking}
+                      isDummyDataWorking={false}
                     />
                   </div>
                 );
@@ -437,12 +404,6 @@ export default function ShopClient() {
                         isAsc: false,
                         isActive: true,
                       });
-                      if (isDummyDataWorking)
-                        showToast(
-                          "error",
-                          toastT("Error"),
-                          toastT("Some functions may not work properly")
-                        );
                     } else if (
                       moreFilter.name == selectedFilter?.name &&
                       !selectedFilter.isAsc
@@ -681,11 +642,8 @@ export default function ShopClient() {
       <div className="sm:flex hidden justify-between items-center w-full md:translate-y-4 translate-y-2">
         <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
           {t("Visible products:")} {t("From")}{" "}
-          {total === 0 ? 0 : ((useLocal ? localPage : page) - 1) * limit + 1}{" "}
-          {t("to")}{" "}
-          {(useLocal ? localPage : page) === totalPages
-            ? total
-            : Math.min((useLocal ? localPage : page) * limit, total)}
+          {total === 0 ? 0 : (page - 1) * limit + 1} {t("to")}{" "}
+          {page === totalPages ? total : Math.min(page * limit, total)}
         </div>
         <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
           {t("Total:")} {t("products available!", { count: total })}
@@ -696,6 +654,18 @@ export default function ShopClient() {
       <div className="w-full lg:mt-16 md:mt-10 mt-6 mb-4">
         {isLoading ? (
           <SkeletonProducts />
+        ) : isError ? (
+          <div className="w-full p-6 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <span className="text-base font-medium text-red-600 dark:text-red-400">
+              Failed to load products from the server. Please check your connection and try again.
+            </span>
+            <button
+              onClick={() => refetch()}
+              className="px-3 py-1.5 rounded-sm bg-primary text-white font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         ) : products.length <= 0 ? (
           <div className="w-full">
             {t(
@@ -746,23 +716,22 @@ export default function ShopClient() {
         ) : (
           <div className="flex items-center gap-2">
             <Button
-              isHoverable={useLocal ? localPage > 1 : page > 1}
-              isCursorPointer={useLocal ? localPage > 1 : page > 1}
+              isHoverable={page > 1}
+              isCursorPointer={page > 1}
               onClick={() => {
                 handlePrev();
               }}
               className={`h-10 flex items-center justify-center ${
-                (useLocal ? localPage : page) === 1 ? "bg-primary/50" : ""
+                page === 1 ? "bg-primary/50" : ""
               } sm:text-md text-sm`}
             >
               {t("Previous")}
             </Button>
-            {(!useLocal && page !== 1) || (useLocal && localPage !== 1) ? (
+            {page !== 1 ? (
               <Button
                 variants="borderedWithShadow"
                 onClick={() => {
-                  if (useLocal) setLocalPage(1);
-                  else setPage(1);
+                  setPage(1);
                 }}
                 className={`border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm`}
               >
@@ -775,36 +744,28 @@ export default function ShopClient() {
               isCursorPointer={false}
               className="border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm"
             >
-              {useLocal ? localPage : page}
+              {page}
             </Button>
-            {(!useLocal && page !== totalPages) ||
-            (useLocal && localPage !== localTotalPages) ? (
+            {page !== totalPages ? (
               <Button
                 onClick={() => {
-                  if (useLocal) setLocalPage(totalPages || 1);
-                  else setPage(totalPages || 1);
+                  setPage(totalPages || 1);
                 }}
                 variants="borderedWithShadow"
                 className={`border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm`}
               >
-                {useLocal ? localTotalPages : totalPages}
+                {totalPages}
               </Button>
             ) : null}
             <Button
-              isHoverable={
-                useLocal ? localPage < localTotalPages : page < totalPages
-              }
+              isHoverable={page < totalPages}
               variants="outlined"
-              isCursorPointer={
-                useLocal ? localPage < localTotalPages : page < totalPages
-              }
+              isCursorPointer={page < totalPages}
               onClick={() => {
                 handleNext();
               }}
               className={`h-10 flex items-center justify-center ${
-                page === totalPages || localPage === localTotalPages
-                  ? "bg-primary/50"
-                  : ""
+                page === totalPages ? "bg-primary/50" : ""
               } sm:text-md text-sm`}
             >
               {t("Next")}
@@ -836,12 +797,6 @@ export default function ShopClient() {
                         isAsc: false,
                         isActive: true,
                       });
-                      if (isDummyDataWorking)
-                        showToast(
-                          "error",
-                          toastT("Error"),
-                          toastT("Some functions may not work properly")
-                        );
                     } else if (
                       moreFilter.name == selectedFilter?.name &&
                       !selectedFilter.isAsc

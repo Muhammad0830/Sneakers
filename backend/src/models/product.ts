@@ -1,317 +1,572 @@
-import { ResultSetHeader, RowDataPacket } from "mysql2";
-import { query } from "../middlewares/helper";
-import { Product } from "../types/snaekers";
+import { Prisma, Product as PrismaProduct, OnSale } from "@prisma/client";
+import prisma from "../db/prisma";
 
-export const LikeProduct = async (productId: number, userId: number) => {
-  try {
-    const existing = await query<RowDataPacket[]>(
-      `SELECT id FROM favouriteProducts WHERE productId = :productId AND userId = :userId`,
-      { productId, userId }
-    );
-    if (existing.length > 0) return;
+export function activeSaleWhere(now = new Date()): Prisma.OnSaleWhereInput {
+  return {
+    status: "active",
+    saleFrom: { lte: now },
+    saleTo: { gte: now },
+  };
+}
 
-    await query(
-      `INSERT INTO favouriteProducts (productId, userId) 
-      VALUES (:productId, :userId)`,
-      {
-        productId,
-        userId,
-      }
-    );
-  } catch (err: any) {
-    throw new Error(err);
+export interface FormattedProduct {
+  id: number;
+  title: string;
+  description: string | null;
+  image: string | null;
+  color: string[];
+  size: string[];
+  price: string;
+  rating: string;
+  reviews: string[];
+  gender: string | null;
+  variants: string[];
+  keyFeatures: string[];
+  created_at: string;
+  updated_at: string;
+  discount_type: string | null;
+  discount_value: string | null;
+  sale_from?: string | null;
+  sale_to?: string | null;
+  is_liked?: boolean;
+}
+
+export function formatProductRecord(
+  product: PrismaProduct & {
+    sales?: OnSale[];
+  },
+  extra?: {
+    isLiked?: boolean;
+    includeSaleDates?: boolean;
   }
+): FormattedProduct {
+  const activeSale =
+    product.sales && product.sales.length > 0 ? product.sales[0] : null;
+
+  const base: FormattedProduct = {
+    id: product.id,
+    title: product.title,
+    description: product.description,
+    image: product.image,
+    color: product.color ?? [],
+    size: product.size ?? [],
+    price: product.price.toFixed(2),
+    rating: product.rating.toString(),
+    reviews: product.reviews ?? [],
+    gender: product.gender,
+    variants: product.variants ?? [],
+    keyFeatures: product.keyFeatures ?? [],
+    created_at: product.createdAt.toISOString(),
+    updated_at: product.updatedAt.toISOString(),
+    discount_type: activeSale ? activeSale.discountType : null,
+    discount_value: activeSale ? activeSale.discountValue.toString() : null,
+  };
+
+  if (extra?.includeSaleDates) {
+    base.sale_from = activeSale ? activeSale.saleFrom.toISOString() : null;
+    base.sale_to = activeSale ? activeSale.saleTo.toISOString() : null;
+  }
+
+  if (extra?.isLiked !== undefined) {
+    base.is_liked = extra.isLiked;
+  }
+
+  return base;
+}
+
+export interface ListProductsParams {
+  page: number;
+  limit: number;
+  fetchType?: string;
+  userId?: string | null;
+  genders?: string | string[];
+  colors?: string | string[];
+  sizes?: string | string[];
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  sortBy?: string;
+  order: "asc" | "desc";
+  search?: string;
+}
+
+export const listProducts = async (params: ListProductsParams) => {
+  const {
+    page,
+    limit,
+    fetchType,
+    userId,
+    genders,
+    colors,
+    sizes,
+    minPrice,
+    maxPrice,
+    sortBy,
+    order,
+    search,
+  } = params;
+
+  const offset = (page - 1) * limit;
+  const now = new Date();
+  const andConditions: Prisma.ProductWhereInput[] = [];
+
+  if (search) {
+    andConditions.push({
+      OR: [
+        { title: { contains: search, mode: "insensitive" } },
+        { description: { contains: search, mode: "insensitive" } },
+      ],
+    });
+  }
+
+  if (genders) {
+    const genderList = (Array.isArray(genders) ? genders : [genders]).map((g) =>
+      String(g).trim()
+    );
+    andConditions.push({
+      OR: genderList.map((g) => ({
+        gender: { equals: g, mode: "insensitive" },
+      })),
+    });
+  }
+
+  if (colors) {
+    const colorList = (Array.isArray(colors) ? colors : [colors]).map((c) =>
+      String(c).trim()
+    );
+    andConditions.push({
+      color: { hasSome: colorList },
+    });
+  }
+
+  if (sizes) {
+    const sizeList = (Array.isArray(sizes) ? sizes : [sizes]).map((s) =>
+      String(s).trim()
+    );
+    andConditions.push({
+      size: { hasSome: sizeList },
+    });
+  }
+
+  if (minPrice !== null && minPrice !== undefined && !Number.isNaN(minPrice)) {
+    andConditions.push({ price: { gte: minPrice } });
+  }
+
+  if (maxPrice !== null && maxPrice !== undefined && !Number.isNaN(maxPrice)) {
+    andConditions.push({ price: { lte: maxPrice } });
+  }
+
+  const where: Prisma.ProductWhereInput =
+    andConditions.length > 0 ? { AND: andConditions } : {};
+
+  const include: Prisma.ProductInclude = {
+    sales: {
+      where: activeSaleWhere(now),
+      orderBy: { discountValue: "desc" },
+      take: 1,
+    },
+    ...(userId
+      ? {
+          favourites: {
+            where: { userId },
+            select: { id: true },
+          },
+          comments: {
+            where: { userId },
+            select: { id: true, comment: true },
+          },
+        }
+      : {}),
+  };
+
+  let orderBy: Prisma.ProductOrderByWithRelationInput = { id: order };
+  if (sortBy === "new") orderBy = { createdAt: order };
+  else if (sortBy === "top") orderBy = { rating: order };
+  else if (sortBy === "popular") orderBy = { reviewsCount: order };
+
+  let rows: any[];
+  let total: number;
+
+  if (sortBy === "sale") {
+    const allRows = await prisma.product.findMany({
+      where,
+      include,
+    });
+    total = allRows.length;
+    allRows.sort((a, b) => {
+      const aVal =
+        a.sales && a.sales.length > 0 ? Number(a.sales[0].discountValue) : -1;
+      const bVal =
+        b.sales && b.sales.length > 0 ? Number(b.sales[0].discountValue) : -1;
+      return order === "desc" ? bVal - aVal : aVal - bVal;
+    });
+    rows = allRows.slice(offset, offset + limit);
+  } else {
+    [rows, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        include,
+        orderBy,
+        skip: offset,
+        take: limit,
+      }),
+      prisma.product.count({ where }),
+    ]);
+  }
+
+  if (rows.length === 0) {
+    return {
+      page,
+      limit,
+      total: 0,
+      totalPages: 1,
+      data: [],
+      hasMore: false,
+    };
+  }
+
+  const totalPages = Math.ceil(total / limit);
+
+  const data = rows.map((row) => {
+    const formatted = formatProductRecord(row, {
+      isLiked: userId ? (row.favourites?.length ?? 0) > 0 : undefined,
+    });
+    return {
+      ...formatted,
+      comments: userId
+        ? (row.comments ?? []).map((c: { id: number; comment: string }) => ({
+            id: c.id,
+            comment: c.comment,
+          }))
+        : [],
+    };
+  });
+
+  return {
+    page,
+    limit,
+    total,
+    totalPages,
+    data,
+    hasMore: fetchType === "scroll" ? offset + limit < total : false,
+  };
 };
 
-export const UnLikeProduct = async (productId: number, userId: number) => {
-  try {
-    await query(
-      `DELETE FROM favouriteProducts 
-      WHERE productId = :productId AND userId = :userId`,
-      {
-        productId,
+export const getProductById = async (id: number, userId?: string | null) => {
+  const now = new Date();
+  const product = await prisma.product.findUnique({
+    where: { id },
+    include: {
+      sales: {
+        where: activeSaleWhere(now),
+        orderBy: { discountValue: "desc" },
+        take: 1,
+      },
+      ...(userId
+        ? {
+            favourites: {
+              where: { userId },
+              select: { id: true },
+            },
+            ratings: {
+              where: { userId },
+              select: { rating: true },
+              take: 1,
+            },
+            cartItems: {
+              where: { userId },
+              select: { size: true, color: true, quantity: true },
+            },
+            comments: {
+              where: { userId },
+              select: { id: true, comment: true },
+              orderBy: { createdAt: "desc" },
+            },
+          }
+        : {}),
+    },
+  });
+
+  if (!product) return null;
+
+  const pAny = product as any;
+  const formatted = formatProductRecord(product, {
+    includeSaleDates: true,
+    isLiked: userId ? (pAny.favourites?.length ?? 0) > 0 : undefined,
+  });
+
+  return {
+    ...formatted,
+    ...(userId
+      ? {
+          ratedByUser:
+            pAny.ratings && pAny.ratings.length > 0
+              ? pAny.ratings[0].rating
+              : null,
+        }
+      : {}),
+    inCartProducts: userId ? pAny.cartItems ?? [] : [],
+    comments: userId ? pAny.comments ?? [] : [],
+  };
+};
+
+export const getTrendingProducts = async () => {
+  const rows = await prisma.trending.findMany({
+    orderBy: { id: "asc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    image: row.image,
+    created_at: row.createdAt.toISOString(),
+  }));
+};
+
+export const getTestimonials = async () => {
+  const rows = await prisma.testimonial.findMany({
+    orderBy: { id: "asc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    image: row.image,
+    text: row.text,
+    likes: row.likes,
+    postedAt: row.postedAt.toISOString(),
+  }));
+};
+
+export const LikeProduct = async (productId: number, userId: string) => {
+  await prisma.favouriteProduct.upsert({
+    where: {
+      userId_productId: {
         userId,
-      }
-    );
-  } catch (err: any) {
-    throw new Error(err);
-  }
+        productId,
+      },
+    },
+    update: {},
+    create: {
+      userId,
+      productId,
+    },
+  });
+};
+
+export const UnLikeProduct = async (productId: number, userId: string) => {
+  await prisma.favouriteProduct.deleteMany({
+    where: {
+      productId,
+      userId,
+    },
+  });
 };
 
 export const AddToCart = async (
   productId: number,
-  userId: number,
+  userId: string,
   quantity: number,
   size: string,
   color: string
 ) => {
-  try {
-    if (!quantity) {
-      await query(
-        `DELETE FROM inCartProducts WHERE userId = :userId AND productId = :productId AND size = :size AND color = :color`,
-        {
-          productId,
-          userId,
-          size,
-          color,
-        }
-      );
-
-      return;
-    }
-
-    const product = await query<RowDataPacket[]>(
-      `SELECT * FROM inCartProducts WHERE userId = :userId AND productId = :productId AND size = :size AND color = :color`,
-      {
-        productId,
+  if (!quantity || quantity <= 0) {
+    await prisma.inCartProduct.deleteMany({
+      where: {
         userId,
+        productId,
         size,
         color,
-      }
-    );
-
-    if (product.length > 0) {
-      await query(
-        `UPDATE inCartProducts SET quantity = :quantity WHERE userId = :userId AND productId = :productId AND size = :size AND color = :color`,
-        {
-          productId,
-          userId,
-          quantity,
-          size,
-          color,
-        }
-      );
-
-      return;
-    }
-
-    await query<ResultSetHeader>(
-      `INSERT INTO inCartProducts (productId, userId, size, color, quantity) 
-        VALUES (:productId, :userId, :size, :color, :quantity)`,
-      {
-        productId,
-        userId,
-        size,
-        color,
-        quantity,
-      }
-    );
-  } catch (err: any) {
-    throw new Error(err);
+      },
+    });
+    return;
   }
+
+  await prisma.inCartProduct.upsert({
+    where: {
+      userId_productId_size_color: {
+        userId,
+        productId,
+        size,
+        color,
+      },
+    },
+    update: {
+      quantity,
+    },
+    create: {
+      productId,
+      userId,
+      size,
+      color,
+      quantity,
+    },
+  });
 };
 
 export const RateProduct = async (
   productId: number,
-  userId: number,
+  userId: string,
   rating: number
 ) => {
-  try {
-    const product = await query<RowDataPacket[]>(
-      `SELECT * FROM products WHERE id = :productId`,
-      {
-        productId,
-      }
-    );
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { id: true },
+  });
 
-    if (product.length <= 0) {
-      throw new Error("product not found");
-    }
-
-    const result = await query<RowDataPacket[]>(
-      `SELECT * FROM ratedProducts WHERE userId = :userId AND productId = :productId`,
-      {
-        productId,
-        userId,
-      }
-    );
-
-    if (result.length > 0) {
-      await query(
-        `UPDATE ratedProducts SET rating = :rating WHERE userId = :userId AND productId = :productId`,
-        {
-          productId,
-          userId,
-          rating,
-        }
-      );
-      return;
-    }
-
-    await query(
-      `INSERT INTO ratedProducts (productId, userId, rating) VALUES (:productId, :userId, :rating)`,
-      {
-        productId,
-        userId,
-        rating,
-      }
-    );
-
-    return;
-  } catch (err: any) {
-    throw new Error(err);
+  if (!product) {
+    throw new Error("product not found");
   }
+
+  await prisma.ratedProduct.upsert({
+    where: {
+      userId_productId: {
+        userId,
+        productId,
+      },
+    },
+    update: {
+      rating,
+    },
+    create: {
+      productId,
+      userId,
+      rating,
+    },
+  });
 };
 
 export const calcProductRating = async (productId: number) => {
-  try {
-    const avgResult = await query<RowDataPacket[]>(
-      `SELECT COALESCE(ROUND(AVG(rating), 2), 0) AS avgRating FROM ratedProducts WHERE productId = :productId`,
-      {
-        productId,
-      }
-    );
-    const newAverageRating = (avgResult[0] as { avgRating: number }).avgRating;
+  const agg = await prisma.ratedProduct.aggregate({
+    where: { productId },
+    _avg: { rating: true },
+  });
 
-    await query(
-      `UPDATE products SET rating = :newRating WHERE id = :productId`,
-      {
-        newRating: newAverageRating,
-        productId,
-      }
-    );
-  } catch (err: any) {
-    throw new Error(err);
-  }
+  const avg = agg._avg.rating ?? 0;
+  const rounded = Math.round(avg * 100) / 100;
+
+  await prisma.product.update({
+    where: { id: productId },
+    data: { rating: rounded.toFixed(2) },
+  });
 };
 
 export const commentAboutProduct = async (
   productId: number,
-  userId: number,
+  userId: string,
   comment: string
 ) => {
-  try {
-    const result = await query<RowDataPacket[]>(
-      `SELECT * FROM products WHERE id = :productId`,
-      {
-        productId,
-      }
-    );
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { id: true },
+  });
 
-    if (result.length <= 0) throw new Error("product not found");
+  if (!product) throw new Error("product not found");
 
-    await query(
-      `INSERT INTO productComments (productId, userId, comment) 
-      VALUES (:productId, :userId, :comment)`,
-      {
-        productId,
-        userId,
-        comment,
-      }
-    );
-  } catch (err: any) {
-    throw new Error(err);
+  await prisma.productComment.create({
+    data: {
+      productId,
+      userId,
+      comment,
+    },
+  });
+};
+
+export const deleteComment = async (commentId: number, userId: string) => {
+  const res = await prisma.productComment.deleteMany({
+    where: {
+      id: commentId,
+      userId,
+    },
+  });
+
+  if (res.count === 0) {
+    throw new Error("comment not found");
   }
 };
 
-export const deleteComment = async (commentId: number, userId: number) => {
-  try {
-    const res = await query<ResultSetHeader>(
-      `DELETE FROM productComments WHERE id = :commentId AND userId = :userId`,
-      {
-        commentId,
-        userId,
-      }
-    );
-    if (res.affectedRows === 0) {
-      throw new Error("comment not found");
-    }
-  } catch (err: any) {
-    throw new Error(err);
-  }
+export const getInCartProducts = async (userId: string) => {
+  const now = new Date();
+  const cartRows = await prisma.inCartProduct.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      product: {
+        include: {
+          sales: {
+            where: activeSaleWhere(now),
+            orderBy: { discountValue: "desc" },
+            take: 1,
+          },
+          favourites: {
+            where: { userId },
+            select: { id: true },
+          },
+        },
+      },
+    },
+  });
+
+  return cartRows.map((cp) => {
+    const formattedProduct = formatProductRecord(cp.product, {
+      includeSaleDates: true,
+      isLiked: cp.product.favourites.length > 0,
+    });
+
+    return {
+      ...formattedProduct,
+      inCartId: cp.id,
+      cartProductCreatedAt: cp.createdAt.toISOString(),
+      quantity: cp.quantity,
+      selectedSize: cp.size,
+      selectedColor: cp.color,
+    };
+  });
 };
 
-export const getInCartProducts = async (userId: number) => {
-  try {
-    const rows = await query<RowDataPacket[]>(
-      `SELECT p.*,
-        CASE WHEN f.id is not null then 1 else 0 end as is_liked, 
-        COALESCE(s.discount_type, NULL) AS discount_type, COALESCE(s.discount_value, NULL) AS discount_value, COALESCE(s.sale_to, null) as sale_to, COALESCE(s.sale_from, null) as sale_from,
-        cp.id as inCartId, cp.created_at as cartProductCreatedAt, cp.quantity, cp.size as selectedSize, cp.color as selectedColor
-        FROM products as p
-        LEFT JOIN favouriteProducts f on p.id = f.productId AND f.userId = :userId
-        LEFT JOIN on_sale as s ON p.id = s.product_id
-          AND NOW() BETWEEN s.sale_from AND s.sale_to AND s.status = 'active'
-        JOIN inCartProducts as cp on p.id = cp.productId AND cp.userId = :userId`,
-      {
-        userId,
-      }
-    );
-    return rows;
-  } catch (err: any) {
-    throw new Error(err);
-  }
-};
-
-export const checkIfUserLikedProduct = async (id: number, userId: number) => {
-  try {
-    const rows = await query<RowDataPacket[]>(
-      `SELECT * FROM favouriteProducts WHERE userId = :userId AND productId = :productId`,
-      {
-        userId,
-        productId: id,
-      }
-    );
-    return rows;
-  } catch (err: any) {
-    throw new Error(err);
-  }
+export const checkIfUserLikedProduct = async (id: number, userId: string) => {
+  return prisma.favouriteProduct.findMany({
+    where: {
+      userId,
+      productId: id,
+    },
+  });
 };
 
 export const placeAnOrder = async (
-  userId: number,
+  userId: string,
   name: string,
   phoneNumber: string,
   address: string,
   selectedMethod: string,
-  cardholderName: string,
-  cardNumber: string,
-  expiryDate: string,
-  cvv: string,
   cartItems: any[]
 ) => {
-  try {
+  await prisma.$transaction(async (tx) => {
     for (const item of cartItems) {
-      const result = await query<ResultSetHeader>(
-        `INSERT INTO orders (userId, productId, size, color, quantity) VALUES (:userId, :productId, :size, :color, :quantity)`,
-        {
+      await tx.order.create({
+        data: {
           userId,
-          productId: item.product.id,
-          size: item.size,
-          color: item.color,
-          quantity: item.quantity,
-        }
-      );
-
-      const insertId = result.insertId;
-
-      await query(
-        `INSERT INTO orderDetails (orderId, name, phoneNumber, address, paymentMethod, cardholderName, cardNumber, expiryDate, cvv)
-        VALUES (:orderId, :name, :phoneNumber, :address, :paymentMethod, :cardholderName, :cardNumber, :expiryDate, :cvv)`,
-        {
-          orderId: insertId,
-          name: name,
-          phoneNumber: phoneNumber,
-          address: address,
-          paymentMethod: selectedMethod,
-          cardholderName: cardholderName,
-          cardNumber: cardNumber,
-          expiryDate: expiryDate,
-          cvv: cvv,
-        }
-      );
+          productId: Number(item.product.id),
+          size: String(item.size),
+          color: String(item.color),
+          quantity: Number(item.quantity),
+          orderDetail: {
+            create: {
+              name,
+              phoneNumber,
+              address,
+              paymentMethod: selectedMethod,
+            },
+          },
+        },
+      });
 
       if (item.id) {
-        await query(
-          `DELETE FROM inCartProducts WHERE id = :cartId AND userId = :userId`,
-          {
-            cartId: item.id,
+        await tx.inCartProduct.deleteMany({
+          where: {
+            id: Number(item.id),
             userId,
-          }
-        );
+          },
+        });
       }
     }
-  } catch (err: any) {
-    throw new Error(err);
-  }
+  });
 };

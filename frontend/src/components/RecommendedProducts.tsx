@@ -5,7 +5,6 @@ import { Product, ProductsDataProps } from "@/types/types";
 import { useCustomToast } from "@/context/CustomToastContext";
 import { useTranslations } from "next-intl";
 import ProductCard from "./ProductCard";
-import LocalData from "@/data_frontend/data.json";
 import { usePathname } from "@/i18n/navigation";
 
 const RecommendedProducts = () => {
@@ -13,46 +12,29 @@ const RecommendedProducts = () => {
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(1);
   const limit = 12;
-  const { showToast, showLoadingToast, hideLoadingToast } = useCustomToast();
+  const { showLoadingToast, hideLoadingToast } = useCustomToast();
   const t = useTranslations("Shop");
-  const toastT = useTranslations("Toast");
   const [allProducts, setAllProducts] = useState<Product[]>([]);
-  const [useLocal, setUseLocal] = useState(false);
-  const hasShownDummyInfo = useRef(false);
   const pathName = usePathname();
 
-  const { data, isLoading, isError } = useApiQuery<ProductsDataProps>(
+  const { data, isLoading, isError, refetch } = useApiQuery<ProductsDataProps>(
     `/sneakers/?page=${page}&limit=${limit}&fetchType=scroll`,
-    { key: ["Sneakers", page, limit, pathName], enabled: !useLocal }
+    { key: ["Sneakers", page, limit, pathName] }
   );
-
-  useEffect(() => {
-    if (isError || useLocal) {
-      setUseLocal(true);
-      setAllProducts(LocalData.products);
-    }
-  }, [isError, useLocal]);
 
   // when new data arrives → append to state
   useEffect(() => {
-    // loading
     if (isLoading) {
       showLoadingToast(t("Loading the data"));
     } else {
       setTimeout(() => hideLoadingToast(), 1000);
     }
 
-    // dummy data
-    if (!isLoading && !data && !hasShownDummyInfo.current) {
-      showToast("info", toastT("Info"), toastT("Dummy data working"));
-      hasShownDummyInfo.current = true; // prevent duplicates
-    }
-
     if (data?.data) {
       setAllProducts((prev) => {
         const newProducts = data.data.filter(
           (p) => !prev.some((existing) => existing.id === p.id)
-        ); // filters if any of the new products already exist in the state
+        );
         return [...prev, ...newProducts];
       });
       setHasMore(data?.hasMore || false);
@@ -60,7 +42,7 @@ const RecommendedProducts = () => {
   }, [data, isLoading]); // eslint-disable-line
 
   useEffect(() => {
-    if (!observerRef.current || !hasMore) return;
+    if (!observerRef.current || !hasMore || isError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -74,7 +56,7 @@ const RecommendedProducts = () => {
     observer.observe(observerRef.current);
 
     return () => observer.disconnect();
-  }, [isLoading, hasMore]);
+  }, [isLoading, hasMore, isError]);
 
   return (
     <div>
@@ -82,14 +64,28 @@ const RecommendedProducts = () => {
         Recommended Just For You
       </div>
 
-      <div className="grid lg:grid-cols-4 md:grid-cols-3 grid-cols-2 lg:gap-8 md:gap-6 gap-3 mb-10">
-        {allProducts?.length > 0 &&
-          allProducts.map((product: Product, index: number) => (
-            <ProductCard product={product} key={index} />
-          ))}
-      </div>
+      {isError && allProducts.length === 0 ? (
+        <div className="w-full p-4 mb-10 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="text-sm sm:text-base text-red-600 dark:text-red-400">
+            Failed to load recommended products from the server.
+          </span>
+          <button
+            onClick={() => refetch()}
+            className="px-3 py-1 rounded-sm bg-primary text-white text-sm font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-4 md:grid-cols-3 grid-cols-2 lg:gap-8 md:gap-6 gap-3 mb-10">
+          {allProducts?.length > 0 &&
+            allProducts.map((product: Product) => (
+              <ProductCard product={product} key={product.id} />
+            ))}
+        </div>
+      )}
 
-      {hasMore && !useLocal && (
+      {hasMore && !isError && (
         <div
           ref={observerRef}
           className="w-full h-10 flex justify-center items-center mb-10"

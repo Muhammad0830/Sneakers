@@ -20,10 +20,6 @@ const Page = () => {
   const [selectedMethod, setSelectedMethod] = useState<
     "visa" | "mastercard" | "paypal"
   >("visa");
-  const [cardholderName, setCardholderName] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiryDate, setExpiryDate] = useState("");
-  const [cvv, setCvv] = useState("");
 
   const router = useRouter();
   const { showToast } = useCustomToast();
@@ -51,10 +47,6 @@ const Page = () => {
       phoneNumber: string;
       address: string;
       selectedMethod: string;
-      cardholderName: string;
-      cardNumber: string;
-      expiryDate: string;
-      cvv: string;
       cartItems: InCartProducts[];
     }
   >("/sneakers/placeOrder", "post");
@@ -67,10 +59,6 @@ const Page = () => {
         phoneNumber,
         address,
         selectedMethod,
-        cardholderName,
-        cardNumber,
-        expiryDate,
-        cvv,
         cartItems,
       },
       {
@@ -80,10 +68,6 @@ const Page = () => {
           setPhoneNumber("");
           setAddress("");
           setSelectedMethod("visa");
-          setCardholderName("");
-          setCardNumber("");
-          setExpiryDate("");
-          setCvv("");
           setCartItems([]);
           localStorage.removeItem("cartItems");
           showToast(
@@ -123,11 +107,7 @@ const Page = () => {
       !name ||
       !phoneNumber ||
       !address ||
-      !selectedMethod ||
-      !cardholderName ||
-      !cardNumber ||
-      !expiryDate ||
-      !cvv
+      !selectedMethod
     );
   };
 
@@ -334,50 +314,6 @@ const Page = () => {
                 PAYPAL
               </span>
             </Button>
-          </div>
-          <div className="flex md:flex-row flex-col gap-2 items-center">
-            <div className="flex sm:flex-row flex-col gap-2 md:w-auto w-full">
-              <div className="sm:w-1/2 md:w-auto w-full">
-                <div className="text-sm font-bold">{t("Cardholder Name")}</div>
-                <Input
-                  value={cardholderName}
-                  onChange={(e) => setCardholderName(e.target.value)}
-                  placeholder={t("Cardholder Name")}
-                  className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                />
-              </div>
-              <div className="sm:w-1/2 md:w-auto w-full">
-                <div className="text-sm font-bold">
-                  {t("Card Number (16digits)")}
-                </div>
-                <Input
-                  value={cardNumber}
-                  onChange={(e) => setCardNumber(e.target.value)}
-                  placeholder={t("Card Number (16digits)")}
-                  className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                />
-              </div>
-            </div>
-            <div className="flex sm:flex-row flex-col gap-2 md:w-auto w-full">
-              <div className="sm:w-1/2 md:w-auto w-full">
-                <div className="text-sm font-bold">{t("Expiry Date")}</div>
-                <Input
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                  placeholder={t("Expiry Date")}
-                  className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                />
-              </div>
-              <div className="sm:w-1/2 md:w-auto w-full">
-                <div className="text-sm font-bold">{t("CVV (3digits)")}</div>
-                <Input
-                  value={cvv}
-                  onChange={(e) => setCvv(e.target.value)}
-                  placeholder={t("CVV (3digits)")}
-                  className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                />
-              </div>
-            </div>
           </div>
         </div>
       </form>

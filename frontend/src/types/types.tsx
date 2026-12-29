@@ -81,7 +81,7 @@ export interface ProductsDataProps {
 
 export type User = {
   user: {
-    id: number;
+    id: string;
     email: string;
     name: string;
   };
@@ -119,12 +119,12 @@ export type ProductIdClientMutateProps = {
 
 export type ProductIdClientRateProps = {
   id: number;
-  userId: number;
+  userId: string;
   rating: number;
 };
 
 export type ProductIdClientCommentProps = {
   id: number;
-  userId: number;
+  userId: string;
   comment: string;
 };

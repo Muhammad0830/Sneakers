@@ -1,83 +1,88 @@
 import axios from "axios";
+import supabase from "@/lib/supabase";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:10000";
 
-let accessToken: string | null = null;
-let isLoggingOut = false;
+let cachedAccessToken: string | null = null;
+let isRedirectingToAuth = false;
 
-export const setAccessToken = (at: string) => {
-  accessToken = at;
-  isLoggingOut = false;
+export const setAccessToken = (token: string | null) => {
+  cachedAccessToken = token;
+  if (token) {
+    isRedirectingToAuth = false;
+  }
 };
 
 export const clearAccessToken = () => {
-  accessToken = null;
+  cachedAccessToken = null;
 };
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  withCredentials: true,
 });
 
-// attach token to every request
-api.interceptors.request.use((config) => {
-  if (accessToken) {
-    config.headers.Authorization = `Bearer ${accessToken}`;
+// Attach current Supabase session access token to every API call
+api.interceptors.request.use(async (config) => {
+  let token = cachedAccessToken;
+  if (!token) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    token = session?.access_token ?? null;
+    cachedAccessToken = token;
+  }
+
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
 const PROTECTED_ROUTES = ["/profile", "/cart", "/checkout", "/ordering"];
 
-// handle token refresh
+// Refresh Supabase session once on 401; redirect protected routes if unauthenticated
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const originalRequest = error.config;
-    const requestUrl: string = originalRequest?.url || "";
-    const isAuthEndpoint =
-      requestUrl.includes("/auth/login") ||
-      requestUrl.includes("/auth/signup") ||
-      requestUrl.includes("/auth/refresh");
 
     if (
       error.response?.status === 401 &&
       originalRequest &&
-      !originalRequest._retry &&
-      !isAuthEndpoint
+      !originalRequest._retry
     ) {
       originalRequest._retry = true;
 
       try {
-        const res = await axios.post(
-          `${API_BASE_URL}/auth/refresh`,
-          {},
-          { withCredentials: true }
-        );
+        const { data, error: refreshError } =
+          await supabase.auth.refreshSession();
+        const freshToken = data.session?.access_token ?? null;
 
-        const newAccessToken = res.data.accessToken;
-        setAccessToken(newAccessToken);
-        originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-        return api(originalRequest);
-        // eslint-disable-next-line
-      } catch (err) {
-        clearAccessToken();
-        if (typeof window !== "undefined" && !isLoggingOut) {
-          const path = window.location.pathname;
-          const isProtectedPage = PROTECTED_ROUTES.some((route) =>
-            path.includes(route)
-          );
-          if (isProtectedPage && !path.includes("auth")) {
-            isLoggingOut = true;
-            window.location.href = "/auth?mode=signin";
-          }
+        if (!refreshError && freshToken) {
+          setAccessToken(freshToken);
+          originalRequest.headers.Authorization = `Bearer ${freshToken}`;
+          return api(originalRequest);
         }
-        return Promise.reject(error);
+      } catch {
+        // fall through to sign-out redirect handling
+      }
+
+      clearAccessToken();
+      if (typeof window !== "undefined" && !isRedirectingToAuth) {
+        const path = window.location.pathname;
+        const isProtectedPage = PROTECTED_ROUTES.some((route) =>
+          path.includes(route)
+        );
+        if (isProtectedPage && !path.includes("auth")) {
+          isRedirectingToAuth = true;
+          window.location.href = "/auth?mode=signin";
+        }
       }
     }
 
     return Promise.reject(error);
   }
 );
+
 export default api;

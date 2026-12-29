@@ -1,29 +1,37 @@
-import { RowDataPacket } from "mysql2";
-
-export interface Product extends RowDataPacket {
+export interface Product {
   id: number;
   title: string;
-  description: string;
+  description: string | null;
   image: string | null;
-  color: string;
-  size: string;
-  price: number;
-  rating: number;
+  color: string[];
+  size: string[];
+  price: string;
+  rating: string;
   reviews: string[];
-  gender: string;
+  gender: string | null;
+  variants: string[];
+  keyFeatures: string[];
+  created_at?: string;
+  updated_at?: string;
+  discount_type?: string | null;
+  discount_value?: string | null;
+  sale_from?: string | null;
+  sale_to?: string | null;
+  is_liked?: boolean;
 }
 
-export interface Trending extends RowDataPacket {
+export interface Trending {
   id: number;
   title: string;
-  description: string;
-  image: string;
+  description: string | null;
+  image: string | null;
+  created_at?: string;
 }
 
-export interface Testimonial extends RowDataPacket {
+export interface Testimonial {
   id: number;
   name: string;
-  image: string;
+  image: string | null;
   text: string;
   postedAt: string;
   likes: number;

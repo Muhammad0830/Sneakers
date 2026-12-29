@@ -42,15 +42,13 @@ const UserModel = __importStar(require("../models/user"));
 const userRouter = express_1.default.Router();
 userRouter.get("/me", auth_1.requireAuth, async (req, res) => {
     try {
-        const userId = req.user?.userId;
+        const userId = req.user?.userId ? String(req.user.userId) : null;
         if (!userId)
             return res.status(401).json({ message: "Unauthorized" });
         const user = await UserModel.findUserById(userId);
         if (!user)
             return res.status(404).json({ message: "User not found" });
-        // Do not send password_hash
-        const { password_hash, ...safe } = user;
-        return res.json({ user: safe });
+        return res.json({ user });
     }
     catch (err) {
         return res.status(500).json({ message: err.message });
@@ -58,22 +56,22 @@ userRouter.get("/me", auth_1.requireAuth, async (req, res) => {
 });
 userRouter.get("/favourites", auth_1.requireAuth, async (req, res) => {
     try {
-        const userId = req.user?.userId;
+        const userId = req.user?.userId ? String(req.user.userId) : null;
         if (!userId)
             return res.status(401).json({ message: "Unauthorized" });
         const favourites = await UserModel.findFavourites(userId);
         return res.status(200).json({
             data: favourites.map((favourite) => ({
                 ...favourite,
-                color: favourite.color ? favourite.color.split(", ") : [],
-                size: favourite.size ? favourite.size.split(", ") : [],
-                is_liked: 1,
+                color: Array.isArray(favourite.color) ? favourite.color : [],
+                size: Array.isArray(favourite.size) ? favourite.size : [],
+                is_liked: true,
             })),
         });
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -82,7 +80,7 @@ userRouter.get("/favourites", auth_1.requireAuth, async (req, res) => {
 });
 userRouter.get("/myComments", auth_1.requireAuth, async (req, res) => {
     try {
-        const userId = req.user?.userId;
+        const userId = req.user?.userId ? String(req.user.userId) : null;
         if (!userId)
             return res.status(401).json({ message: "Unauthorized" });
         const commentsRows = await UserModel.findMyCommentsWithProducts(userId);
@@ -99,7 +97,7 @@ userRouter.get("/myComments", auth_1.requireAuth, async (req, res) => {
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -109,15 +107,17 @@ userRouter.get("/myComments", auth_1.requireAuth, async (req, res) => {
 userRouter.post("/contactMessage", auth_1.requireAuth, async (req, res) => {
     try {
         const { message } = req.body;
-        const userId = req.user?.userId;
-        if (!message)
+        const userId = req.user?.userId ? String(req.user.userId) : null;
+        if (!userId)
+            return res.status(401).json({ message: "Unauthorized" });
+        if (!message || !String(message).trim())
             return res.status(400).json({ message: "Message is required" });
-        await UserModel.SendMessage(message, userId);
+        await UserModel.SendMessage(String(message).trim(), userId);
         return res.status(200).json({ message: "Success" });
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -126,23 +126,22 @@ userRouter.post("/contactMessage", auth_1.requireAuth, async (req, res) => {
 });
 userRouter.put("/update", auth_1.requireAuth, async (req, res) => {
     try {
-        const userId = req.user?.userId;
+        const userId = req.user?.userId ? String(req.user.userId) : null;
         const { name } = req.body;
         if (!userId)
             return res.status(401).json({ message: "Unauthorized" });
-        if (!name)
+        if (!name || !String(name).trim())
             return res.status(400).json({ message: "Name is required" });
-        await UserModel.updateUser(userId, name);
+        const cleanName = String(name).trim();
+        await UserModel.updateUser(userId, cleanName);
         const user = await UserModel.findUserById(userId);
         if (!user)
             return res.status(404).json({ message: "User not found" });
-        // Do not send password_hash
-        const { password_hash, ...safe } = user;
-        return res.json({ user: { ...safe, name: name } });
+        return res.json({ user: { ...user, name: cleanName } });
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -151,18 +150,22 @@ userRouter.put("/update", auth_1.requireAuth, async (req, res) => {
 });
 userRouter.put("/comment/:id", auth_1.requireAuth, async (req, res) => {
     try {
-        const commentId = parseInt(req.params.id) || req.body.id;
+        const commentId = parseInt(req.params.id) || Number(req.body.id);
         const { comment } = req.body;
-        const userId = req.user?.userId;
-        if (!commentId || !userId || !comment) {
+        const userId = req.user?.userId ? String(req.user.userId) : null;
+        if (!commentId ||
+            Number.isNaN(commentId) ||
+            !userId ||
+            !comment ||
+            !String(comment).trim()) {
             return res.status(400).json({ message: "invalid request" });
         }
-        await UserModel.updateComment(commentId, userId, comment);
+        await UserModel.updateComment(commentId, userId, String(comment).trim());
         return res.status(200).json({ message: "success" });
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -172,8 +175,8 @@ userRouter.put("/comment/:id", auth_1.requireAuth, async (req, res) => {
 userRouter.delete("/favourite/:id", auth_1.requireAuth, async (req, res) => {
     try {
         const id = parseInt(req.params.id);
-        const userId = req.user?.userId;
-        if (!id)
+        const userId = req.user?.userId ? String(req.user.userId) : null;
+        if (!id || Number.isNaN(id))
             return res.status(400).json({ message: "Invalid request" });
         if (!userId)
             return res.status(401).json({ message: "Unauthorized" });
@@ -182,7 +185,7 @@ userRouter.delete("/favourite/:id", auth_1.requireAuth, async (req, res) => {
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);
@@ -192,9 +195,11 @@ userRouter.delete("/favourite/:id", auth_1.requireAuth, async (req, res) => {
 userRouter.delete("/onCartProduct/:id", auth_1.requireAuth, async (req, res) => {
     try {
         const id = parseInt(req.params.id);
-        const userId = req.user?.userId;
-        if (!id)
+        const userId = req.user?.userId ? String(req.user.userId) : null;
+        if (!id || Number.isNaN(id))
             return res.status(400).json({ message: "Invalid request" });
+        if (!userId)
+            return res.status(401).json({ message: "Unauthorized" });
         const rows = await UserModel.checkIfUserHasProduct(id, userId);
         if (rows.length <= 0)
             return res.status(404).json({ message: "Product not found" });
@@ -203,7 +208,7 @@ userRouter.delete("/onCartProduct/:id", auth_1.requireAuth, async (req, res) => 
     }
     catch (err) {
         if (res.status) {
-            res.status(500).json({ message: err.message });
+            return res.status(500).json({ message: err.message });
         }
         else {
             throw new Error(err.message);

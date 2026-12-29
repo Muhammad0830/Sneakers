@@ -1,11 +1,13 @@
 "use client";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   getProfile,
   loginUser,
   logoutUser,
   registerUser,
 } from "@/services/auth";
+import { clearAccessToken, setAccessToken } from "@/lib/api";
+import supabase from "@/lib/supabase";
 import { usePathname } from "next/navigation";
 import { User } from "@/types/types";
 
@@ -38,18 +40,62 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     null
   );
 
+  const syncProfile = useCallback(async () => {
+    try {
+      const profile = await getProfile();
+      setUser(profile);
+    } catch {
+      setUser(null);
+    }
+  }, []);
+
   useEffect(() => {
-    getProfile()
-      .then((u) => setUser(u))
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
-  }, [pathname]);
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session } }) => {
+        if (!mounted) return;
+        setAccessToken(session?.access_token ?? null);
+        if (session?.access_token) {
+          await syncProfile();
+        } else {
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!mounted) return;
+      if (session?.access_token) {
+        setAccessToken(session.access_token);
+        await syncProfile();
+      } else {
+        clearAccessToken();
+        setUser(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [syncProfile]);
+
+  useEffect(() => {
+    if (!loading) {
+      syncProfile();
+    }
+  }, [pathname, loading, syncProfile]);
 
   const login = async (email: string, password: string) => {
     try {
       await loginUser({ email, password });
-      const u = await getProfile();
-      setUser(u);
+      await syncProfile();
       setSuccess("login");
     } catch (err: unknown) {
       setError("login");
@@ -59,9 +105,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const register = async (name: string, email: string, password: string) => {
     try {
-      await registerUser({ name, email, password });
-      const u = await getProfile();
-      setUser(u);
+      const authData = await registerUser({ name, email, password });
+      if (authData.session?.access_token) {
+        await syncProfile();
+      } else {
+        setUser(null);
+      }
       setSuccess("signup");
     } catch (err: unknown) {
       setError("signup");
