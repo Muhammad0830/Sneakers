@@ -63,35 +63,38 @@ const ProductIdClient = () => {
     { key: ["Product", String(id)] }
   );
 
-  const { mutate: likeProduct } = useApiMutation<
+  const { mutate: likeProduct, isPending: isLiking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/like", "post");
 
-  const { mutate: unlikeProduct } = useApiMutation<
+  const { mutate: unlikeProduct, isPending: isUnliking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/unlike", "post");
 
-  const { mutate: addToCart } = useApiMutation<
+  const { mutate: addToCart, isPending: isCartPending } = useApiMutation<
     ResponseProps,
     ProductIdClientMutateProps
   >("/sneakers/product/addtocart", "post");
 
-  const { mutate: rateProduct } = useApiMutation<
+  const { mutate: rateProduct, isPending: isRatePending } = useApiMutation<
     ResponseProps,
     ProductIdClientRateProps
   >("/sneakers/product/rate", "post");
 
-  const { mutate: saveReview } = useApiMutation<
+  const { mutate: saveReview, isPending: isSavingReview } = useApiMutation<
     ResponseProps,
     ProductIdClientReviewProps
   >("/sneakers/product/review", "post");
 
-  const { mutate: deleteReview } = useApiMutation<
+  const { mutate: deleteReview, isPending: isDeletingReview } = useApiMutation<
     ResponseProps,
     { id: number }
   >(({ id }) => `/sneakers/product/review/${id}`, "delete");
+
+  const isLikePending = isLiking || isUnliking;
+  const isReviewPending = isSavingReview || isDeletingReview;
 
   useEffect(() => {
     setWidth(window.innerWidth);
@@ -126,190 +129,313 @@ const ProductIdClient = () => {
   }, [data]);
 
   const handleAddToCart = (newAddedToCart: number) => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isCartPending) return;
+
+    const prevCart = inCartProducts;
     const hasSelected = inCartProducts.some(
       (p) => p.size === selectedSize && p.color === selectedColor
     );
 
-    if (newAddedToCart === 0) {
+    // Optimistic cart update
+    if (newAddedToCart <= 0) {
       setInCartProducts((prev) =>
         prev.filter((p) => p.size !== selectedSize || p.color !== selectedColor)
       );
+    } else if (hasSelected) {
+      setInCartProducts((prev) =>
+        prev.map((p) =>
+          p.size === selectedSize && p.color === selectedColor
+            ? { ...p, quantity: newAddedToCart }
+            : p
+        )
+      );
     } else {
-      if (hasSelected) {
-        setInCartProducts((prev) =>
-          prev.map((p) =>
-            p.size === selectedSize && p.color === selectedColor
-              ? { ...p, quantity: newAddedToCart }
-              : p
-          )
-        );
-      } else {
-        setInCartProducts((prev) => [
-          ...prev,
-          { size: selectedSize, color: selectedColor, quantity: newAddedToCart },
-        ]);
-      }
+      setInCartProducts((prev) => [
+        ...prev,
+        { size: selectedSize, color: selectedColor, quantity: newAddedToCart },
+      ]);
     }
 
-    if (user?.user?.id) {
-      addToCart(
-        {
-          id: Number(id),
-          quantity: newAddedToCart,
-          size: selectedSize || product?.size[0] || "",
-          color: selectedColor || product?.color[0] || "",
+    addToCart(
+      {
+        id: Number(id),
+        quantity: newAddedToCart,
+        size: selectedSize || product?.size[0] || "",
+        color: selectedColor || product?.color[0] || "",
+      },
+      {
+        onError: (data) => {
+          setInCartProducts(prevCart);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("adding to cart error", data.message);
         },
-        {
-          onError: (data) => {
-            showToast(
-              "error",
-              toastT("Error"),
-              toastT("Internal server error")
-            );
-            console.error("adding to cart error", data.message);
-          },
-        }
-      );
-    }
+      }
+    );
   };
 
   const handleLikeAction = () => {
-    if (user?.user?.id) {
-      if (!liked) {
-        likeProduct(
-          { id: Number(id) },
-          {
-            onSuccess: () => {
-              setLiked(true);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You liked this product")
-              );
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("liking error", data.message);
-            },
-          }
-        );
-      } else {
-        unlikeProduct(
-          { id: Number(id) },
-          {
-            onSuccess: () => {
-              setLiked(false);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You unliked this product")
-              );
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("unliking error", data.message);
-            },
-          }
-        );
-      }
-    } else warnAboutSignIn();
-  };
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isLikePending) return;
 
-  const handleRate = () => {
-    if (user?.user?.id) {
-      rateProduct(
-        { id: Number(id), userId: user.user.id, rating: rating },
+    const prevLiked = liked;
+    const nextLiked = !prevLiked;
+    // Optimistically flip heart state immediately
+    setLiked(nextLiked);
+
+    if (nextLiked) {
+      likeProduct(
+        { id: Number(id) },
         {
           onSuccess: () => {
             showToast(
               "success",
               toastT("Success"),
-              toastT("Rated successfully")
+              toastT("You liked this product")
             );
-            setRated(true);
-            refetch();
           },
           onError: (data) => {
+            setLiked(prevLiked);
             showToast(
               "error",
               toastT("Error"),
               toastT("Internal server error")
             );
-            console.error("rate error", data.message);
+            console.error("liking error", data.message);
           },
         }
       );
-    } else warnAboutSignIn();
+    } else {
+      unlikeProduct(
+        { id: Number(id) },
+        {
+          onSuccess: () => {
+            showToast(
+              "success",
+              toastT("Success"),
+              toastT("You unliked this product")
+            );
+          },
+          onError: (data) => {
+            setLiked(prevLiked);
+            showToast(
+              "error",
+              toastT("Error"),
+              toastT("Internal server error")
+            );
+            console.error("unliking error", data.message);
+          },
+        }
+      );
+    }
+  };
+
+  const handleRate = () => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isRatePending) return;
+
+    const prevRated = rated;
+    const prevProduct = product;
+    const targetRating = rating;
+
+    // Optimistically mark rated immediately
+    setRated(true);
+    setProduct((prev) =>
+      prev
+        ? {
+            ...prev,
+            ratedByUser: targetRating,
+            userReview: prev.userReview
+              ? { ...prev.userReview, rating: targetRating }
+              : { id: -1, rating: targetRating, review: null },
+          }
+        : prev
+    );
+
+    rateProduct(
+      { id: Number(id), userId: user.user.id, rating: targetRating },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Success"),
+            toastT("Rated successfully")
+          );
+          refetch();
+        },
+        onError: (data) => {
+          setRated(prevRated);
+          setProduct(prevProduct);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("rate error", data.message);
+        },
+      }
+    );
   };
 
   const handleSaveReview = (reviewText: string, ratingValue: number) => {
-    if (user?.user?.id) {
-      saveReview(
-        {
-          id: Number(id),
-          review: reviewText,
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isReviewPending) return;
+
+    const prevProduct = product;
+    const prevRated = rated;
+    const prevRating = rating;
+    const nowIso = new Date().toISOString();
+    const authorName =
+      user.user.name?.trim() ||
+      user.user.email?.split("@")[0] ||
+      "You";
+
+    // Optimistically update rating, userReview, and reviews list immediately
+    setRating(ratingValue);
+    setRated(true);
+    setProduct((prev) => {
+      if (!prev) return prev;
+      const existingReviews = prev.reviews ?? [];
+      const existingOwnIdx = existingReviews.findIndex((r) => r.isOwn);
+      const optimisticId =
+        prev.userReview?.id && prev.userReview.id > 0
+          ? prev.userReview.id
+          : -Date.now();
+      const optimisticItem = {
+        id: optimisticId,
+        userId: user.user.id,
+        authorName,
+        review: reviewText,
+        rating: ratingValue,
+        created_at:
+          existingOwnIdx >= 0
+            ? existingReviews[existingOwnIdx].created_at
+            : nowIso,
+        updated_at: nowIso,
+        isOwn: true,
+      };
+      const updatedReviews =
+        existingOwnIdx >= 0
+          ? existingReviews.map((r, i) =>
+              i === existingOwnIdx ? optimisticItem : r
+            )
+          : [optimisticItem, ...existingReviews];
+
+      return {
+        ...prev,
+        ratedByUser: ratingValue,
+        reviewsCount: updatedReviews.length,
+        reviews: updatedReviews,
+        userReview: {
+          id: optimisticId,
           rating: ratingValue,
+          review: reviewText,
+          created_at: optimisticItem.created_at,
+          updated_at: nowIso,
         },
-        {
-          onSuccess: () => {
-            showToast(
-              "success",
-              toastT("Successfull"),
-              toastT("Your review is submitted")
-            );
-            setRating(ratingValue);
-            setRated(true);
-            refetch();
-            setReviewSubmitted(true);
-            setTimeout(() => setReviewSubmitted(false), 600);
-          },
-          onError: (data) => {
-            showToast(
-              "error",
-              toastT("Error"),
-              toastT("Internal server error")
-            );
-            console.error("review error", data.message);
-          },
-        }
-      );
-    } else warnAboutSignIn();
+      };
+    });
+
+    saveReview(
+      {
+        id: Number(id),
+        review: reviewText,
+        rating: ratingValue,
+      },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Successfull"),
+            toastT("Your review is submitted")
+          );
+          refetch();
+          setReviewSubmitted(true);
+          setTimeout(() => setReviewSubmitted(false), 600);
+        },
+        onError: (data) => {
+          setProduct(prevProduct);
+          setRated(prevRated);
+          setRating(prevRating);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("review error", data.message);
+        },
+      }
+    );
   };
 
   const handleDeleteReview = (reviewId: number) => {
-    if (user?.user?.id) {
-      deleteReview(
-        { id: reviewId },
-        {
-          onSuccess: () => {
-            showToast(
-              "success",
-              toastT("Successfull"),
-              toastT("Your review is deleted")
-            );
-            setRated(false);
-            setRating(1);
-            refetch();
-          },
-          onError: (data) => {
-            showToast(
-              "error",
-              toastT("Error"),
-              toastT("Internal server error")
-            );
-            console.error("review delete error", data.message);
-          },
-        }
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isReviewPending || reviewId <= 0) return;
+
+    const prevProduct = product;
+    const prevRated = rated;
+    const prevRating = rating;
+
+    // Optimistically remove review immediately
+    setRated(false);
+    setRating(1);
+    setProduct((prev) => {
+      if (!prev) return prev;
+      const updatedReviews = (prev.reviews ?? []).filter(
+        (r) => r.id !== reviewId && !r.isOwn
       );
-    } else warnAboutSignIn();
+      return {
+        ...prev,
+        ratedByUser: null,
+        reviewsCount: updatedReviews.length,
+        reviews: updatedReviews,
+        userReview: null,
+      };
+    });
+
+    deleteReview(
+      { id: reviewId },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Successfull"),
+            toastT("Your review is deleted")
+          );
+          refetch();
+        },
+        onError: (data) => {
+          setProduct(prevProduct);
+          setRated(prevRated);
+          setRating(prevRating);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("review delete error", data.message);
+        },
+      }
+    );
   };
 
   if (isLoading)
@@ -539,6 +665,7 @@ const ProductIdClient = () => {
                     : ""
                 }
                 setAddedToCart={setAddedToCart}
+                isPending={isCartPending}
               />
 
               <div className="flex items-center lg:gap-2 gap-1">
@@ -547,6 +674,7 @@ const ProductIdClient = () => {
                   rated={rated}
                   rating={rating}
                   setRating={setRating}
+                  isPending={isRatePending}
                 />
                 <ProductReviewModal
                   handleSaveReview={handleSaveReview}
@@ -554,12 +682,15 @@ const ProductIdClient = () => {
                   existingReview={product.userReview}
                   submitted={reviewSubmitted}
                   initialRating={rated ? rating : 0}
+                  isPending={isReviewPending}
                 />
                 <button
+                  type="button"
+                  disabled={isLikePending}
                   onClick={() => {
                     handleLikeAction();
                   }}
-                  className="rounded-sm self-stretch lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+                  className="rounded-sm self-stretch lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Heart
                     size={18}
@@ -827,9 +958,10 @@ const ProductIdClient = () => {
                             {rev.isOwn && rev.id > 0 && (
                               <button
                                 type="button"
+                                disabled={isReviewPending}
                                 aria-label="Delete my review"
                                 onClick={() => handleDeleteReview(rev.id)}
-                                className="p-1 rounded-lg text-red-500 hover:bg-red-500/12 cursor-pointer transition-colors"
+                                className="p-1 rounded-lg text-red-500 hover:bg-red-500/12 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>

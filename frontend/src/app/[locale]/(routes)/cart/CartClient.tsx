@@ -40,6 +40,15 @@ import { formatColorLabel, getColorMeta } from "@/utils/colorPalette";
 const CartClient = () => {
   const [onCartProducts, setOnCartProducts] = useState<InCartProducts[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  const [pendingLikeIds, setPendingLikeIds] = useState<Record<number, boolean>>(
+    {}
+  );
+  const [pendingQtyIds, setPendingQtyIds] = useState<Record<number, boolean>>(
+    {}
+  );
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<
+    Record<number, boolean>
+  >({});
   const hasInitializedSelection = useRef(false);
 
   const router = useRouter();
@@ -101,6 +110,16 @@ const CartClient = () => {
   }, [selected, onCartProducts, setCartItems]);
 
   const handleDelete = (id: number) => {
+    if (pendingDeleteIds[id]) return;
+
+    const prevProducts = onCartProducts;
+    const prevSelected = selected;
+
+    // Optimistically remove item from cart immediately
+    setPendingDeleteIds((prev) => ({ ...prev, [id]: true }));
+    setOnCartProducts((prev) => prev.filter((p) => p.id !== id));
+    setSelected((prev) => prev.filter((selId) => selId !== id));
+
     removeFromCart(
       { id },
       {
@@ -110,34 +129,48 @@ const CartClient = () => {
             toastT("Success"),
             toastT("Deleted Successfully")
           );
-          setOnCartProducts((prev) => prev.filter((p) => p.id !== id));
-          setSelected((prev) => prev.filter((selId) => selId !== id));
           refetch();
         },
         onError: (err) => {
+          setOnCartProducts(prevProducts);
+          setSelected(prevSelected);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("cart error", err.message);
+        },
+        onSettled: () => {
+          setPendingDeleteIds((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
         },
       }
     );
   };
 
   const handleLikeAction = (productId: number) => {
+    if (pendingLikeIds[productId]) return;
+
+    const prevProducts = onCartProducts;
+    setPendingLikeIds((prev) => ({ ...prev, [productId]: true }));
+
+    // Optimistically toggle heart state immediately
+    setOnCartProducts((prev) =>
+      prev.map((p) =>
+        p.product.id === productId
+          ? {
+              ...p,
+              product: { ...p.product, is_liked: !p.product.is_liked },
+            }
+          : p
+      )
+    );
+
     likeProduct(
       { id: productId },
       {
         onSuccess: (res) => {
           refetch();
-          setOnCartProducts((prev) =>
-            prev.map((p) =>
-              p.product.id === productId
-                ? {
-                    ...p,
-                    product: { ...p.product, is_liked: !p.product.is_liked },
-                  }
-                : p
-            )
-          );
           showToast(
             "success",
             toastT(
@@ -148,19 +181,43 @@ const CartClient = () => {
           );
         },
         onError: (err) => {
+          setOnCartProducts(prevProducts);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("liking error", err.message);
+        },
+        onSettled: () => {
+          setPendingLikeIds((prev) => {
+            const next = { ...prev };
+            delete next[productId];
+            return next;
+          });
         },
       }
     );
   };
 
   const handleAddToCart = (
+    cartId: number,
     productId: number,
     newQuantity: number,
     size: string,
     color: string
   ) => {
+    if (pendingQtyIds[cartId]) return;
+
+    const prevProducts = onCartProducts;
+    setPendingQtyIds((prev) => ({ ...prev, [cartId]: true }));
+    setOnCartProducts((prev) =>
+      prev.map((p) =>
+        p.id === cartId
+          ? {
+              ...p,
+              quantity: newQuantity,
+            }
+          : p
+      )
+    );
+
     addToCart(
       {
         id: productId,
@@ -170,8 +227,16 @@ const CartClient = () => {
       },
       {
         onError: (err) => {
+          setOnCartProducts(prevProducts);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("adding to cart error", err.message);
+        },
+        onSettled: () => {
+          setPendingQtyIds((prev) => {
+            const next = { ...prev };
+            delete next[cartId];
+            return next;
+          });
         },
       }
     );
@@ -437,7 +502,9 @@ const CartClient = () => {
                           cart={cart}
                           handleDelete={handleDelete}
                           handleAddToCart={handleAddToCart}
-                          setOnCartProducts={setOnCartProducts}
+                          isPending={Boolean(
+                            pendingQtyIds[cart.id] || pendingDeleteIds[cart.id]
+                          )}
                           t={t}
                         />
 
@@ -459,10 +526,13 @@ const CartClient = () => {
                         <div className="flex sm:flex-col items-center gap-1.5">
                           <motion.button
                             type="button"
-                            whileTap={{ scale: 0.88 }}
+                            disabled={Boolean(pendingLikeIds[cart.product.id])}
+                            whileTap={{
+                              scale: pendingLikeIds[cart.product.id] ? 1 : 0.88,
+                            }}
                             onClick={() => handleLikeAction(cart.product.id)}
                             aria-label="Toggle favourite"
-                            className="w-8 h-8 rounded-lg border border-foreground/10 hover:border-primary flex items-center justify-center cursor-pointer transition-colors"
+                            className="w-8 h-8 rounded-lg border border-foreground/10 hover:border-primary flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Heart
                               className="w-4 h-4 text-primary"
@@ -478,8 +548,9 @@ const CartClient = () => {
                             <DialogTrigger asChild>
                               <button
                                 type="button"
+                                disabled={Boolean(pendingDeleteIds[cart.id])}
                                 aria-label="Remove item"
-                                className="w-8 h-8 rounded-lg border border-red-500/25 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                                className="w-8 h-8 rounded-lg border border-red-500/25 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>

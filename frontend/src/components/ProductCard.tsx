@@ -69,74 +69,86 @@ const ProductCard = ({
     );
   };
 
-  const { mutate: likeProduct } = useApiMutation<
+  const { mutate: likeProduct, isPending: isLiking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/like", "post");
 
-  const { mutate: unlikeProduct } = useApiMutation<
+  const { mutate: unlikeProduct, isPending: isUnliking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/unlike", "post");
 
-  const { mutate: saveReview } = useApiMutation<
+  const { mutate: saveReview, isPending: isSavingReview } = useApiMutation<
     ResponseProps,
     ProductIdClientReviewProps
   >("/sneakers/product/review", "post");
 
+  const isLikePending = isLiking || isUnliking;
+
   const handleLikeAction = () => {
-    if (user?.user?.id) {
-      if (!liked) {
-        likeProduct(
-          { id: Number(product.id), userId: user.user.id },
-          {
-            onSuccess: () => {
-              setLiked(true);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You liked this product")
-              );
-              if (refetch) refetch();
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("liking error", data.message);
-            },
-          }
-        );
-      } else {
-        unlikeProduct(
-          { id: Number(product.id), userId: user.user.id },
-          {
-            onSuccess: () => {
-              setLiked(false);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You unliked this product")
-              );
-              if (refetch) refetch();
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("unliking error", data.message);
-            },
-          }
-        );
-      }
-    } else warnAboutSignIn();
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isLikePending) return;
+
+    const prevLiked = liked;
+    const nextLiked = !prevLiked;
+    // Optimistically toggle liked state immediately
+    setLiked(nextLiked);
+
+    if (nextLiked) {
+      likeProduct(
+        { id: Number(product.id), userId: user.user.id },
+        {
+          onSuccess: () => {
+            showToast(
+              "success",
+              toastT("Success"),
+              toastT("You liked this product")
+            );
+            if (refetch) refetch();
+          },
+          onError: (data) => {
+            setLiked(prevLiked);
+            showToast(
+              "error",
+              toastT("Error"),
+              toastT("Internal server error")
+            );
+            console.error("liking error", data.message);
+          },
+        }
+      );
+    } else {
+      unlikeProduct(
+        { id: Number(product.id), userId: user.user.id },
+        {
+          onSuccess: () => {
+            showToast(
+              "success",
+              toastT("Success"),
+              toastT("You unliked this product")
+            );
+            if (refetch) refetch();
+          },
+          onError: (data) => {
+            setLiked(prevLiked);
+            showToast(
+              "error",
+              toastT("Error"),
+              toastT("Internal server error")
+            );
+            console.error("unliking error", data.message);
+          },
+        }
+      );
+    }
   };
 
   const handleOpenReviewDialog = () => {
+    if (isSavingReview) return;
     setReviewText(product.userReview?.review ?? "");
     setReviewRating(product.userReview?.rating ?? 0);
     setReviewError(null);
@@ -149,6 +161,7 @@ const ProductCard = ({
       warnAboutSignIn();
       return;
     }
+    if (isSavingReview) return;
 
     const hasReviewText = reviewText.trim().length > 0;
     const hasRating = reviewRating >= 1 && reviewRating <= 5;
@@ -172,6 +185,11 @@ const ProductCard = ({
     }
 
     setReviewError(null);
+    const prevHasReview = hasUserReview;
+    // Optimistically mark reviewed and close modal immediately
+    setHasUserReview(true);
+    setReviewDialogOpen(false);
+
     saveReview(
       {
         id: Number(product.id),
@@ -185,11 +203,10 @@ const ProductCard = ({
             toastT("Successfull"),
             toastT("Your review is submitted")
           );
-          setReviewDialogOpen(false);
-          setHasUserReview(true);
           if (refetch) refetch();
         },
         onError: (data) => {
+          setHasUserReview(prevHasReview);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("review error", data.message);
         },
@@ -379,8 +396,10 @@ const ProductCard = ({
           <div className="absolute z-40 cardButtonsWrapper opacity-0 lg:flex hidden translate-y-[0%] top-0 py-1 left-0 right-0 bg-transparent transition-all duration-[350ms] items-center justify-between">
             <div className="flex items-center gap-2 ml-[2px]">
               <button
+                type="button"
+                disabled={isLikePending}
                 onClick={() => handleLikeAction()}
-                className="p-1 cursor-pointer rounded-2xl cardButtons bg-white text-black border-1 border-black/20 dark:border-transparent translate-y-[150%] transition-all duration-300"
+                className="p-1 cursor-pointer rounded-2xl cardButtons bg-white text-black border-1 border-black/20 dark:border-transparent translate-y-[150%] transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Heart
                   size={16}
@@ -389,8 +408,10 @@ const ProductCard = ({
                 />
               </button>
               <button
+                type="button"
+                disabled={isSavingReview}
                 onClick={handleOpenReviewDialog}
-                className="p-1 cursor-pointer rounded-2xl bg-white text-black border-1 border-black/20 dark:border-transparent cardButtons translate-y-[150%] transition-all duration-300 delay-75"
+                className="p-1 cursor-pointer rounded-2xl bg-white text-black border-1 border-black/20 dark:border-transparent cardButtons translate-y-[150%] transition-all duration-300 delay-75 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <MessageCircle
                   size={16}

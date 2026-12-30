@@ -10,11 +10,13 @@ const RateDropdown = ({
   rated,
   rating,
   setRating,
+  isPending = false,
 }: {
   handleRate: () => void;
   rated: boolean;
   rating: number;
   setRating: (rating: number) => void;
+  isPending?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
 
@@ -41,8 +43,10 @@ const RateDropdown = ({
   return (
     <div className="relative flex justify-center z-20" ref={parentRef}>
       <button
+        type="button"
+        disabled={isPending}
         onClick={() => setOpen(!open)}
-        className="rounded-sm lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+        className="rounded-sm lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <span className="lg:block hidden text-white font-semibold">
           {t("Rate")}
@@ -120,11 +124,13 @@ const RateDropdown = ({
             {t("Cancel")}
           </button>
           <button
+            type="button"
+            disabled={isPending}
             onClick={() => {
               handleRate();
               setOpen(false);
             }}
-            className="px-2 py-0.5 cursor-pointer bg-primary text-white font-bold rounded-sm"
+            className="px-2 py-0.5 cursor-pointer bg-primary text-white font-bold rounded-sm disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {t("Rate")}
           </button>

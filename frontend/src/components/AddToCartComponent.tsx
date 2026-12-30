@@ -9,18 +9,19 @@ const AddToCartComponent = ({
   cart,
   handleAddToCart,
   handleDelete,
-  setOnCartProducts,
+  isPending = false,
   t,
 }: {
   cart: InCartProducts;
   handleAddToCart: (
+    cartId: number,
     productId: number,
     newQuantity: number,
     size: string,
     color: string
   ) => void;
   handleDelete: (id: number) => void;
-  setOnCartProducts: React.Dispatch<React.SetStateAction<InCartProducts[]>>;
+  isPending?: boolean;
   t: any; // eslint-disable-line
 }) => {
   const [areYouSureDialogOpen, setAreYouSureDialogOpen] = useState(false);
@@ -29,22 +30,16 @@ const AddToCartComponent = ({
   return (
     <div className="border border-primary rounded-sm lg:p-1 p-0.5 flex sm:flex-col min-[400px]:flex-row flex-col items-center gap-1">
       <motion.button
+        type="button"
+        disabled={isPending}
         initial={{ scale: 1 }}
-        whileTap={{ scale: 0.9 }}
+        whileTap={{ scale: isPending ? 1 : 0.9 }}
         transition={{ duration: 0.15, ease: "easeInOut", type: "spring" }}
         onClick={() => {
+          if (isPending) return;
           if (cart.quantity > 1) {
-            setOnCartProducts((prev) =>
-              prev.map((p) =>
-                p.id === cart.id
-                  ? {
-                      ...p,
-                      quantity: cart.quantity - 1,
-                    }
-                  : p
-              )
-            );
             handleAddToCart(
+              cart.id,
               cart.product.id,
               cart.quantity - 1,
               cart.size,
@@ -55,36 +50,30 @@ const AddToCartComponent = ({
             setProductToDelete(cart.id);
           }
         }}
-        className="sm:order-3 min-[400px]:order-1 order-3 cursor-pointer bg-primary rounded-sm border border-primary p-1 flex justify-center items-center"
+        className="sm:order-3 min-[400px]:order-1 order-3 cursor-pointer bg-primary rounded-sm border border-primary p-1 flex justify-center items-center disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <Minus className="sm:w-5 sm:h-5 w-4 h-4 text-white dark:text-black" />
       </motion.button>
-      <div className="order-2 min-[400px]:px-2 lg:py-1 font-semibold cursor-default">
+      <div className="order-2 min-[400px]:px-2 lg:py-1 font-semibold cursor-default tabular-nums">
         {cart.quantity}
       </div>
       <motion.button
+        type="button"
+        disabled={isPending}
         initial={{ scale: 1 }}
-        whileTap={{ scale: 0.9 }}
+        whileTap={{ scale: isPending ? 1 : 0.9 }}
         transition={{ duration: 0.15, ease: "easeInOut", type: "spring" }}
         onClick={() => {
-          setOnCartProducts((prev) =>
-            prev.map((p) =>
-              p.id === cart.id
-                ? {
-                    ...p,
-                    quantity: cart.quantity + 1,
-                  }
-                : p
-            )
-          );
+          if (isPending) return;
           handleAddToCart(
+            cart.id,
             cart.product.id,
             cart.quantity + 1,
             cart.size,
             cart.color
           );
         }}
-        className="sm:order-1 min-[400px]:order-3 order-1 cursor-pointer bg-primary rounded-sm border border-primary p-1 flex justify-center items-center"
+        className="sm:order-1 min-[400px]:order-3 order-1 cursor-pointer bg-primary rounded-sm border border-primary p-1 flex justify-center items-center disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <Plus className="sm:w-5 sm:h-5 w-4 h-4 text-white dark:text-black" />
       </motion.button>

@@ -192,14 +192,18 @@ const Profile = () => {
   };
 
   const handleConfirmRemoveFavourite = () => {
-    if (!favouriteToRemove) return;
+    if (!favouriteToRemove || removingFav) return;
     const targetId = favouriteToRemove.id;
+    const prevFavourites = favourites;
+
+    // Optimistically remove favourite and close modal immediately
+    setFavourites((prev) => prev.filter((f) => f.id !== targetId));
+    setFavouriteToRemove(null);
+
     deleteFavouriteMutation(
       { id: targetId },
       {
         onSuccess: () => {
-          setFavourites((prev) => prev.filter((f) => f.id !== targetId));
-          setFavouriteToRemove(null);
           showToast(
             "success",
             toastT("Success"),
@@ -208,6 +212,7 @@ const Profile = () => {
           refetchFavourites();
         },
         onError: (err) => {
+          setFavourites(prevFavourites);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("favourite error", err.message);
         },
@@ -216,18 +221,22 @@ const Profile = () => {
   };
 
   const handleConfirmDeleteReview = () => {
-    if (!reviewToDelete) return;
+    if (!reviewToDelete || deletingReview) return;
     const targetId = reviewToDelete.id;
+    const prevReviews = myReviews;
+
+    // Optimistically remove review and close modals immediately
+    setMyReviews((prev) => prev.filter((r) => r.id !== targetId));
+    setReviewToDelete(null);
+    if (selectedReview?.id === targetId) {
+      setReviewDialogOpen(false);
+      setSelectedReview(null);
+    }
+
     deleteMyReviewMutation(
       { id: targetId },
       {
         onSuccess: () => {
-          setMyReviews((prev) => prev.filter((r) => r.id !== targetId));
-          setReviewToDelete(null);
-          if (selectedReview?.id === targetId) {
-            setReviewDialogOpen(false);
-            setSelectedReview(null);
-          }
           showToast(
             "success",
             toastT("Success"),
@@ -236,6 +245,7 @@ const Profile = () => {
           refetchMyReviews();
         },
         onError: (err) => {
+          setMyReviews(prevReviews);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("review delete error", err.message);
         },
@@ -244,7 +254,7 @@ const Profile = () => {
   };
 
   const handleEditReview = (reviewId?: number) => {
-    if (!reviewId) return;
+    if (!reviewId || savingReview) return;
     const trimmed = reviewValue.trim();
     if (!trimmed) {
       showToast("warning", toastT("Warning"), "Review text cannot be empty.");
@@ -254,6 +264,20 @@ const Profile = () => {
       showToast("warning", toastT("Warning"), "Please select 1 to 5 stars.");
       return;
     }
+
+    const prevReviews = myReviews;
+    // Optimistically update review text & rating immediately
+    setMyReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? { ...r, review: trimmed, rating: reviewRatingValue }
+          : r
+      )
+    );
+    setIsEditingReview(false);
+    setReviewDialogOpen(false);
+    setSelectedReview(null);
+
     editMyReviewMutation(
       { id: reviewId, review: trimmed, rating: reviewRatingValue },
       {
@@ -264,11 +288,9 @@ const Profile = () => {
             toastT("Edited Successfully")
           );
           refetchMyReviews();
-          setIsEditingReview(false);
-          setReviewDialogOpen(false);
-          setSelectedReview(null);
         },
         onError: (err) => {
+          setMyReviews(prevReviews);
           showToast("error", toastT("Error"), toastT("Internal server error"));
           console.error("review edit error", err.message);
         },

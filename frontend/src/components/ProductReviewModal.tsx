@@ -17,12 +17,14 @@ const ProductReviewModal = ({
   existingReview,
   submitted,
   initialRating = 0,
+  isPending = false,
 }: {
   handleSaveReview: (reviewText: string, ratingValue: number) => void;
   handleDeleteReview: (reviewId: number) => void;
   existingReview: UserProductReview | null | undefined;
   submitted: boolean;
   initialRating?: number;
+  isPending?: boolean;
 }) => {
   const t = useTranslations("Product");
   const toastT = useTranslations("Toast");
@@ -88,6 +90,7 @@ const ProductReviewModal = ({
     }
 
     setValidationError(null);
+    setOpen(false);
     handleSaveReview(reviewText.trim(), reviewRating);
   };
 
@@ -99,7 +102,8 @@ const ProductReviewModal = ({
         <DialogTrigger asChild>
           <button
             type="button"
-            className="rounded-sm lg:px-2.5 px-1.5 py-1 bg-primary cursor-pointer flex items-center gap-1.5 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+            disabled={isPending}
+            className="rounded-sm lg:px-2.5 px-1.5 py-1 bg-primary cursor-pointer flex items-center gap-1.5 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <span className="lg:block hidden text-white font-semibold">
               {hasWrittenReview ? "Edit Review" : t("Review")}
@@ -196,11 +200,12 @@ const ProductReviewModal = ({
               {hasWrittenReview && existingReview ? (
                 <button
                   type="button"
+                  disabled={isPending}
                   onClick={() => {
                     handleDeleteReview(existingReview.id);
                     setOpen(false);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/35 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/35 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete Review</span>
@@ -213,8 +218,9 @@ const ProductReviewModal = ({
 
               <button
                 type="submit"
+                disabled={isPending}
                 className={cn(
-                  "px-5 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer",
+                  "px-5 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
                   reviewRating >= 1 && reviewText.trim().length > 0
                     ? "bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.35)] hover:brightness-105"
                     : "bg-foreground/15 text-foreground/55 hover:bg-foreground/20"
