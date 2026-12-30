@@ -8,11 +8,12 @@ exports.findUserById = findUserById;
 exports.updateUser = updateUser;
 exports.findFavourites = findFavourites;
 exports.deleteFavourite = deleteFavourite;
-exports.findMyCommentsWithProducts = findMyCommentsWithProducts;
-exports.updateComment = updateComment;
+exports.findMyReviewsWithProducts = findMyReviewsWithProducts;
+exports.updateReview = updateReview;
 exports.deleteOnCartProduct = deleteOnCartProduct;
 exports.checkIfUserHasProduct = checkIfUserHasProduct;
 exports.SendMessage = SendMessage;
+exports.findUserOrders = findUserOrders;
 const prisma_1 = __importDefault(require("../db/prisma"));
 const product_1 = require("./product");
 async function ensureUserProfile(id, email, initialName) {
@@ -96,11 +97,15 @@ async function deleteFavourite(productId, userId) {
         },
     });
 }
-async function findMyCommentsWithProducts(userId) {
+async function findMyReviewsWithProducts(userId) {
     const now = new Date();
-    const comments = await prisma_1.default.productComment.findMany({
-        where: { userId },
-        orderBy: { createdAt: "desc" },
+    const reviews = await prisma_1.default.productReview.findMany({
+        where: {
+            userId,
+            review: { not: null },
+            NOT: { review: "" },
+        },
+        orderBy: { updatedAt: "desc" },
         include: {
             product: {
                 include: {
@@ -117,32 +122,42 @@ async function findMyCommentsWithProducts(userId) {
             },
         },
     });
-    return comments.map((pc) => {
-        const formatted = (0, product_1.formatProductRecord)(pc.product, {
+    return reviews.map((pr) => {
+        const formatted = (0, product_1.formatProductRecord)(pr.product, {
             includeSaleDates: true,
-            isLiked: pc.product.favourites.length > 0,
+            isLiked: pr.product.favourites.length > 0,
         });
         return {
             ...formatted,
-            commentId: pc.id,
-            comment: pc.comment,
-            commentCreatedAt: pc.createdAt.toISOString(),
+            reviewId: pr.id,
+            reviewText: pr.review,
+            userRating: pr.rating,
+            reviewCreatedAt: pr.createdAt.toISOString(),
+            reviewUpdatedAt: pr.updatedAt.toISOString(),
         };
     });
 }
-async function updateComment(commentId, userId, comment) {
-    const res = await prisma_1.default.productComment.updateMany({
+async function updateReview(reviewId, userId, review, rating) {
+    const existing = await prisma_1.default.productReview.findFirst({
         where: {
-            id: commentId,
+            id: reviewId,
             userId,
         },
-        data: {
-            comment,
-        },
+        select: { id: true, productId: true },
     });
-    if (res.count === 0) {
-        throw new Error("comment not found");
+    if (!existing) {
+        throw new Error("review not found");
     }
+    await prisma_1.default.$transaction(async (tx) => {
+        await tx.productReview.update({
+            where: { id: existing.id },
+            data: {
+                review,
+                ...(rating !== undefined ? { rating } : {}),
+            },
+        });
+        await (0, product_1.recalculateProductStats)(tx, existing.productId);
+    });
 }
 async function deleteOnCartProduct(id, userId) {
     await prisma_1.default.inCartProduct.deleteMany({
@@ -167,4 +182,39 @@ async function SendMessage(message, userId) {
             message,
         },
     });
+}
+async function findUserOrders(userId) {
+    const now = new Date();
+    const orders = await prisma_1.default.order.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        include: {
+            orderDetail: true,
+            product: {
+                include: {
+                    sales: {
+                        where: (0, product_1.activeSaleWhere)(now),
+                        orderBy: { discountValue: "desc" },
+                        take: 1,
+                    },
+                },
+            },
+        },
+    });
+    return orders.map((o) => ({
+        id: o.id,
+        size: o.size,
+        color: o.color,
+        quantity: o.quantity,
+        created_at: o.createdAt.toISOString(),
+        product: (0, product_1.formatProductRecord)(o.product, { includeSaleDates: true }),
+        orderDetail: o.orderDetail
+            ? {
+                name: o.orderDetail.name,
+                phoneNumber: o.orderDetail.phoneNumber,
+                address: o.orderDetail.address,
+                paymentMethod: o.orderDetail.paymentMethod,
+            }
+            : null,
+    }));
 }

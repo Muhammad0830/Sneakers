@@ -1,35 +1,60 @@
+"use client";
 import { useTheme } from "next-themes";
 
-interface TrendingProduct {
-  id: number;
-  name: string;
-  size: string;
-}
-
 export default function Dots({
-  products,
+  count,
   positions,
+  activeIndex,
+  onSelect,
 }: {
-  products: TrendingProduct[];
+  count: number;
   positions: { x: number; y: number }[];
+  activeIndex?: number;
+  onSelect?: (index: number) => void;
 }) {
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
 
   if (positions.length === 0) return null;
 
   return (
     <g>
-      {products.map((_, index) => (
-        <circle
-          key={index}
-          r={6}
-          fill={theme === "light" ? "white" : "black"}
-          stroke={theme === "light" ? "black" : "#ffffff50"}
-          strokeWidth={1}
-          cx={positions[index].x.toString()}
-          cy={positions[index].y.toString()}
-        />
-      ))}
+      {Array.from({ length: Math.min(count, positions.length) }).map(
+        (_, index) => {
+          const isActive = activeIndex === index;
+          const pos = positions[index];
+          return (
+            <g
+              key={index}
+              onClick={() => onSelect?.(index)}
+              style={{ cursor: onSelect ? "pointer" : "default" }}
+            >
+              {/* Larger invisible hit target for easy clicking */}
+              <circle cx={pos.x} cy={pos.y} r={16} fill="transparent" />
+              <circle
+                r={isActive ? 7 : 5.5}
+                fill={
+                  isActive
+                    ? "#24f89c"
+                    : isDark
+                    ? "#161616"
+                    : "#ffffff"
+                }
+                stroke={
+                  isActive
+                    ? "#24f89c"
+                    : isDark
+                    ? "rgba(255,255,255,0.45)"
+                    : "rgba(0,0,0,0.55)"
+                }
+                strokeWidth={2}
+                cx={pos.x}
+                cy={pos.y}
+              />
+            </g>
+          );
+        }
+      )}
     </g>
   );
 }

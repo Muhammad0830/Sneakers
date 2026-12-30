@@ -1,65 +1,71 @@
 "use client";
 import { useState } from "react";
-import Button from "@/components/ui/CustomButton";
 import { appliedFiltersType, Filters, MoreFiltersType } from "@/types/types";
 import FilterPopOver from "./filterPopOver";
-import { RotateCcw } from "lucide-react";
-import SimpleButton from "./ui/SimpleButton";
+import { ArrowDown, ArrowUp, Check, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
 
 type SelectedValuesMap = { [key: string]: string[] };
 
 interface Props {
   specificFilters: MoreFiltersType[];
   appliedFilters: appliedFiltersType[];
-  toggleFilter: (
-    name: string,
-    type: "apply" | "remove" | "update" | "none"
-  ) => void;
-  defaultValues: SelectedValuesMap;
   selectedValuesMap: SelectedValuesMap;
   setSelectedValuesMap: React.Dispatch<React.SetStateAction<SelectedValuesMap>>;
-  setAppliedFilters: (newFilters: appliedFiltersType[]) => void;
+  onApplyAllDrafts: () => void;
+  onResetAll: () => void;
+  onClearFilter: (name: string) => void;
   moreFilters: MoreFiltersType[];
   selectedFilter: Filters | null;
   setSelectedFilter: (newFilter: Filters | null) => void;
+  availableColors?: string[];
+  availableSizes?: string[];
+  onCloseDialog?: () => void;
 }
 
 export default function MobileFilterSort({
   specificFilters,
   appliedFilters,
-  toggleFilter,
-  defaultValues,
   selectedValuesMap,
   setSelectedValuesMap,
-  setAppliedFilters,
+  onApplyAllDrafts,
+  onResetAll,
+  onClearFilter,
   moreFilters,
   selectedFilter,
   setSelectedFilter,
+  availableColors,
+  availableSizes,
+  onCloseDialog,
 }: Props) {
   const [activeTab, setActiveTab] = useState<"filter" | "sort">("filter");
   const t = useTranslations("Shop");
 
   return (
-    <div className="flex flex-col gap-4 w-full h-full">
+    <div className="flex flex-col gap-4 w-full">
       {/* Tabs */}
-      <div className="flex w-full border-gray-700">
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-background border border-foreground/10">
         <button
-          className={`flex-1 py-2 text-center ${
+          type="button"
+          className={cn(
+            "py-2 rounded-md text-sm font-semibold transition-all cursor-pointer",
             activeTab === "filter"
-              ? "bg-primary text-white"
-              : "bg-gray-400 dark:bg-gray-800"
-          }`}
+              ? "bg-primary text-black shadow-sm"
+              : "text-foreground/70 hover:text-foreground"
+          )}
           onClick={() => setActiveTab("filter")}
         >
           {t("Filters")}
         </button>
         <button
-          className={`flex-1 py-2 text-center ${
+          type="button"
+          className={cn(
+            "py-2 rounded-md text-sm font-semibold transition-all cursor-pointer",
             activeTab === "sort"
-              ? "bg-primary text-white"
-              : "bg-gray-400 dark:bg-gray-800"
-          }`}
+              ? "bg-primary text-black shadow-sm"
+              : "text-foreground/70 hover:text-foreground"
+          )}
           onClick={() => setActiveTab("sort")}
         >
           {t("Sort")}
@@ -67,213 +73,131 @@ export default function MobileFilterSort({
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto max-h-[60vh] pr-1">
         {activeTab === "filter" ? (
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 jube">
-              <div>{t("Reset all filters?")}</div>
-              <SimpleButton
-                onClick={() => {
-                  toggleFilter("All", "none");
-                  setSelectedValuesMap(defaultValues);
-                  setAppliedFilters([]);
-                }}
-                className={`bg-primary px-1.5 py-1.5 border ${
-                  specificFilters.some((f: MoreFiltersType) => f.isActive)
-                    ? ""
-                    : "active"
-                }`}
-              >
-                <RotateCcw size={20} color="white" />
-              </SimpleButton>
-            </div>
-
-            {/* Individual Filters */}
-            {specificFilters?.map((filter: MoreFiltersType, index: number) => {
-              const currentName = filter?.name || "";
-              const currentValues = selectedValuesMap[currentName] || [];
-
-              const existing = appliedFilters.find(
-                (f) => f.name === currentName
+            {specificFilters.map((filter: MoreFiltersType, index: number) => {
+              const isApplied = appliedFilters.some(
+                (f) => f.name === filter.name
               );
               return (
                 <div
-                  key={index}
-                  className="border p-2 rounded-md flex flex-col gap-2"
+                  key={filter.name}
+                  className="border border-foreground/15 bg-background/50 p-3 rounded-xl flex flex-col gap-2.5"
                 >
                   <div className="flex justify-between items-center">
-                    <span className="font-medium">{filter.name}</span>
-                    {filter.isActive && (
+                    <span className="font-bold text-sm text-foreground">
+                      {t(filter.name)}
+                    </span>
+                    {isApplied && (
                       <button
-                        onClick={() => {
-                          toggleFilter(filter.name, "remove");
-                        }}
-                        className="text-red-500 text-xs"
+                        type="button"
+                        onClick={() => onClearFilter(filter.name)}
+                        className="text-red-500 text-xs font-semibold hover:underline cursor-pointer"
                       >
                         {t("Clear")}
                       </button>
                     )}
                   </div>
 
-                  {/* Example: plug in your <FilterPopOver /> here */}
-                  <div className="bg-gray-200 p-2 rounded-md text-xs text-gray-800 overflow-hidden">
-                    <FilterPopOver
-                      Filter={filter.name}
-                      index={index}
-                      selectedValues={selectedValuesMap[filter.name] || []}
-                      setSelectedValues={(newValues: string[]) => {
-                        setSelectedValuesMap((prev) => ({
-                          ...prev,
-                          [filter.name]: newValues,
-                        }));
-                      }}
-                    />
-                    <div className="flex items-center gap-2 justify-end overflow-hidden mt-2 ">
-                      <button
-                        className={`overflow-hidden relative rounded-sm flex justify-center border-blue-700 px-3 py-1.5 transition-colors duration-300 cursor-pointer text-white ${
-                          !existing ||
-                          !(
-                            JSON.stringify(currentValues) ===
-                            JSON.stringify(existing.selectedValues)
-                          )
-                            ? "bg-blue-500"
-                            : "bg-red-500"
-                        }`}
-                        onClick={() => {
-                          if (currentValues.length === 0) {
-                            alert("Please select at least one value");
-                            return;
-                          }
-
-                          if (!existing) {
-                            toggleFilter(currentName, "apply");
-                          } else if (
-                            JSON.stringify(currentValues) ===
-                            JSON.stringify(existing.selectedValues)
-                          ) {
-                            toggleFilter(currentName, "remove");
-                          } else {
-                            toggleFilter(currentName, "update");
-                          }
-                        }}
-                      >
-                        <span
-                          className={`absolute transition-transform duration-300 ${
-                            filter.isActive &&
-                            appliedFilters.some((f) => f.name === filter?.name)
-                              ? "translate-x-[300%]"
-                              : "translate-x-0"
-                          }`}
-                        >
-                          {t("Apply")}
-                        </span>
-                        <span
-                          className={`absolute transition-transform duration-300 ${
-                            filter.isActive &&
-                            selectedValuesMap[filter.name] ===
-                              appliedFilters.find(
-                                (f) => f.name === filter?.name
-                              )?.selectedValues
-                              ? "translate-x-0"
-                              : filter.isActive &&
-                                selectedValuesMap[filter.name] !==
-                                  appliedFilters.find(
-                                    (f) => f.name === filter?.name
-                                  )?.selectedValues
-                              ? "translate-x-[300%]"
-                              : "-translate-x-[300%]"
-                          }`}
-                        >
-                          {t("Cancel")}
-                        </span>
-                        <span
-                          className={`relative transition-transform duration-300 ${
-                            filter.isActive &&
-                            selectedValuesMap[filter.name] !==
-                              appliedFilters.find(
-                                (f) => f.name === filter?.name
-                              )?.selectedValues
-                              ? "translate-x-0"
-                              : "-translate-x-[300%]"
-                          }`}
-                        >
-                          {t("Update")}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
+                  <FilterPopOver
+                    Filter={filter.name}
+                    index={index}
+                    availableColors={availableColors}
+                    availableSizes={availableSizes}
+                    selectedValues={selectedValuesMap[filter.name] || []}
+                    setSelectedValues={(newValues: string[]) => {
+                      setSelectedValuesMap((prev) => ({
+                        ...prev,
+                        [filter.name]: newValues,
+                      }));
+                    }}
+                  />
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
-            {moreFilters.map((moreFilter: MoreFiltersType, index: number) => (
-              <Button
-                key={index}
-                onClick={() => {
-                  if (moreFilter.name !== selectedFilter?.name) {
-                    setSelectedFilter({
-                      ...moreFilter,
-                      isAsc: false,
-                      isActive: true,
-                    });
-                  } else if (
-                    moreFilter.name == selectedFilter?.name &&
-                    !selectedFilter.isAsc
-                  ) {
-                    setSelectedFilter({
-                      ...moreFilter,
-                      isAsc: true,
-                      isActive: true,
-                    });
-                  } else {
-                    setSelectedFilter(null);
-                  }
-                }}
-                className={`flex relative overflow-hidden justify-between items-center py-2 px-3 border rounded-md transition-colors duration-300 ${
-                  moreFilter.name === selectedFilter?.name
-                    ? "active bg-primary"
-                    : "bg-transparent"
-                }`}
-              >
-                <span
-                  className={`${
-                    selectedFilter?.name === moreFilter.name
-                      ? "translate-x-[0.5rem]"
-                      : "translate-x-0"
-                  } transition-transform duration-200 ${
-                    moreFilter.name === selectedFilter?.name
-                      ? "text-white"
-                      : "text-black"
-                  } dark:text-white`}
+          <div className="flex flex-col gap-2.5">
+            {moreFilters.map((moreFilter: MoreFiltersType) => {
+              const isSelected = moreFilter.name === selectedFilter?.name;
+              return (
+                <button
+                  type="button"
+                  key={moreFilter.name}
+                  onClick={() => {
+                    if (!isSelected) {
+                      setSelectedFilter({
+                        ...moreFilter,
+                        isAsc: false,
+                        isActive: true,
+                      });
+                    } else if (!selectedFilter?.isAsc) {
+                      setSelectedFilter({
+                        ...moreFilter,
+                        isAsc: true,
+                        isActive: true,
+                      });
+                    } else {
+                      setSelectedFilter(null);
+                    }
+                  }}
+                  className={cn(
+                    "flex justify-between items-center py-3 px-4 border rounded-xl font-semibold text-sm transition-all cursor-pointer",
+                    isSelected
+                      ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.3)]"
+                      : "border-foreground/15 bg-background/50 text-foreground hover:border-primary/50"
+                  )}
                 >
-                  {t(moreFilter.name)}
-                </span>
-                <span
-                  className={`absolute top-0 ${
-                    moreFilter.name === selectedFilter?.name &&
-                    selectedFilter?.isAsc
-                      ? "translate-y-0"
-                      : "translate-y-[100%]"
-                  } bottom-0 right-4 flex items-center transition-transform duration-300 text-white`}
-                >
-                  ↑
-                </span>
-                <span
-                  className={`absolute top-0 ${
-                    moreFilter.name === selectedFilter?.name &&
-                    !selectedFilter?.isAsc
-                      ? "-translate-y-0"
-                      : "-translate-y-[100%]"
-                  } bottom-0 right-4 flex items-center transition-transform duration-300 text-white`}
-                >
-                  ↓
-                </span>
-              </Button>
-            ))}
+                  <span>{t(moreFilter.name)}</span>
+                  <span className="inline-flex items-center gap-1 text-xs">
+                    {isSelected ? (
+                      selectedFilter?.isAsc ? (
+                        <>
+                          <span>Ascending</span>
+                          <ArrowUp className="w-4 h-4" />
+                        </>
+                      ) : (
+                        <>
+                          <span>Descending</span>
+                          <ArrowDown className="w-4 h-4" />
+                        </>
+                      )
+                    ) : (
+                      <span className="text-foreground/40">Tap to sort</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
+      </div>
+
+      {/* Action Footer */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-foreground/10">
+        <button
+          type="button"
+          onClick={() => {
+            onResetAll();
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-foreground/20 text-xs font-semibold text-foreground/80 hover:bg-foreground/5 cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset All</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onApplyAllDrafts();
+            onCloseDialog?.();
+          }}
+          className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-primary text-black text-sm font-bold shadow-[0_0_12px_rgba(36,248,156,0.35)] cursor-pointer"
+        >
+          <Check className="w-4 h-4" />
+          <span>{t("Apply")}</span>
+        </button>
       </div>
     </div>
   );

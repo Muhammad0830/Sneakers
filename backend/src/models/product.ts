@@ -18,7 +18,7 @@ export interface FormattedProduct {
   size: string[];
   price: string;
   rating: string;
-  reviews: string[];
+  reviewsCount: number;
   gender: string | null;
   variants: string[];
   keyFeatures: string[];
@@ -52,7 +52,7 @@ export function formatProductRecord(
     size: product.size ?? [],
     price: product.price.toFixed(2),
     rating: product.rating.toString(),
-    reviews: product.reviews ?? [],
+    reviewsCount: product.reviewsCount ?? 0,
     gender: product.gender,
     variants: product.variants ?? [],
     keyFeatures: product.keyFeatures ?? [],
@@ -72,6 +72,36 @@ export function formatProductRecord(
   }
 
   return base;
+}
+
+export async function recalculateProductStats(
+  client: Prisma.TransactionClient | typeof prisma,
+  productId: number
+) {
+  const [agg, writtenReviewsCount] = await Promise.all([
+    client.productReview.aggregate({
+      where: { productId },
+      _avg: { rating: true },
+    }),
+    client.productReview.count({
+      where: {
+        productId,
+        review: { not: null },
+        NOT: { review: "" },
+      },
+    }),
+  ]);
+
+  const avg = agg._avg.rating ?? 0;
+  const rounded = Math.round(avg * 100) / 100;
+
+  await client.product.update({
+    where: { id: productId },
+    data: {
+      rating: rounded.toFixed(2),
+      reviewsCount: writtenReviewsCount,
+    },
+  });
 }
 
 export interface ListProductsParams {
@@ -130,21 +160,37 @@ export const listProducts = async (params: ListProductsParams) => {
   }
 
   if (colors) {
-    const colorList = (Array.isArray(colors) ? colors : [colors]).map((c) =>
-      String(c).trim()
+    const rawColors = (Array.isArray(colors) ? colors : [colors])
+      .map((c) => String(c).trim())
+      .filter(Boolean);
+    const colorVariants = Array.from(
+      new Set(
+        rawColors.flatMap((c) => {
+          const lower = c.toLowerCase();
+          const title = lower.charAt(0).toUpperCase() + lower.slice(1);
+          return [lower, c, title, c.toUpperCase()];
+        })
+      )
     );
-    andConditions.push({
-      color: { hasSome: colorList },
-    });
+    if (colorVariants.length > 0) {
+      andConditions.push({
+        color: { hasSome: colorVariants },
+      });
+    }
   }
 
   if (sizes) {
-    const sizeList = (Array.isArray(sizes) ? sizes : [sizes]).map((s) =>
-      String(s).trim()
+    const rawSizes = (Array.isArray(sizes) ? sizes : [sizes])
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    const sizeVariants = Array.from(
+      new Set(rawSizes.flatMap((s) => [s.toUpperCase(), s.toLowerCase(), s]))
     );
-    andConditions.push({
-      size: { hasSome: sizeList },
-    });
+    if (sizeVariants.length > 0) {
+      andConditions.push({
+        size: { hasSome: sizeVariants },
+      });
+    }
   }
 
   if (minPrice !== null && minPrice !== undefined && !Number.isNaN(minPrice)) {
@@ -170,9 +216,10 @@ export const listProducts = async (params: ListProductsParams) => {
             where: { userId },
             select: { id: true },
           },
-          comments: {
+          reviews: {
             where: { userId },
-            select: { id: true, comment: true },
+            select: { id: true, rating: true, review: true },
+            take: 1,
           },
         }
       : {}),
@@ -230,14 +277,17 @@ export const listProducts = async (params: ListProductsParams) => {
     const formatted = formatProductRecord(row, {
       isLiked: userId ? (row.favourites?.length ?? 0) > 0 : undefined,
     });
+    const ownReview =
+      userId && row.reviews && row.reviews.length > 0 ? row.reviews[0] : null;
     return {
       ...formatted,
-      comments: userId
-        ? (row.comments ?? []).map((c: { id: number; comment: string }) => ({
-            id: c.id,
-            comment: c.comment,
-          }))
-        : [],
+      userReview: ownReview
+        ? {
+            id: ownReview.id,
+            rating: ownReview.rating,
+            review: ownReview.review,
+          }
+        : null,
     };
   });
 
@@ -253,40 +303,62 @@ export const listProducts = async (params: ListProductsParams) => {
 
 export const getProductById = async (id: number, userId?: string | null) => {
   const now = new Date();
-  const product = await prisma.product.findUnique({
-    where: { id },
-    include: {
-      sales: {
-        where: activeSaleWhere(now),
-        orderBy: { discountValue: "desc" },
-        take: 1,
+  const [product, allReviews] = await Promise.all([
+    prisma.product.findUnique({
+      where: { id },
+      include: {
+        sales: {
+          where: activeSaleWhere(now),
+          orderBy: { discountValue: "desc" },
+          take: 1,
+        },
+        ...(userId
+          ? {
+              favourites: {
+                where: { userId },
+                select: { id: true },
+              },
+              cartItems: {
+                where: { userId },
+                select: { size: true, color: true, quantity: true },
+              },
+            }
+          : {}),
       },
-      ...(userId
-        ? {
-            favourites: {
-              where: { userId },
-              select: { id: true },
-            },
-            ratings: {
-              where: { userId },
-              select: { rating: true },
-              take: 1,
-            },
-            cartItems: {
-              where: { userId },
-              select: { size: true, color: true, quantity: true },
-            },
-            comments: {
-              where: { userId },
-              select: { id: true, comment: true },
-              orderBy: { createdAt: "desc" },
-            },
-          }
-        : {}),
-    },
-  });
+    }),
+    prisma.productReview.findMany({
+      where: { productId: id },
+      orderBy: { updatedAt: "desc" },
+      include: {
+        user: {
+          select: { name: true, email: true },
+        },
+      },
+    }),
+  ]);
 
   if (!product) return null;
+
+  const reviews = allReviews
+    .filter((r) => Boolean(r.review && r.review.trim().length > 0))
+    .map((r) => {
+      const rawName = r.user?.name?.trim();
+      const fallbackName = r.user?.email
+        ? r.user.email.split("@")[0]
+        : "Sneaker Buyer";
+      return {
+        id: r.id,
+        userId: r.userId,
+        authorName: rawName || fallbackName,
+        review: r.review as string,
+        rating: r.rating,
+        created_at: r.createdAt.toISOString(),
+        updated_at: r.updatedAt.toISOString(),
+        isOwn: Boolean(userId && r.userId === userId),
+      };
+    });
+
+  const ownRow = userId ? allReviews.find((r) => r.userId === userId) : null;
 
   const pAny = product as any;
   const formatted = formatProductRecord(product, {
@@ -298,14 +370,20 @@ export const getProductById = async (id: number, userId?: string | null) => {
     ...formatted,
     ...(userId
       ? {
-          ratedByUser:
-            pAny.ratings && pAny.ratings.length > 0
-              ? pAny.ratings[0].rating
-              : null,
+          ratedByUser: ownRow ? ownRow.rating : null,
         }
       : {}),
     inCartProducts: userId ? pAny.cartItems ?? [] : [],
-    comments: userId ? pAny.comments ?? [] : [],
+    userReview: ownRow
+      ? {
+          id: ownRow.id,
+          rating: ownRow.rating,
+          review: ownRow.review,
+          created_at: ownRow.createdAt.toISOString(),
+          updated_at: ownRow.updatedAt.toISOString(),
+        }
+      : null,
+    reviews,
   };
 };
 
@@ -334,6 +412,58 @@ export const getTestimonials = async () => {
     likes: row.likes,
     postedAt: row.postedAt.toISOString(),
   }));
+};
+
+export const getProductFiltersMetadata = async () => {
+  const rows = await prisma.product.findMany({
+    select: {
+      color: true,
+      size: true,
+      gender: true,
+      price: true,
+    },
+  });
+
+  const colorSet = new Set<string>();
+  const sizeSet = new Set<string>();
+  const genderSet = new Set<string>();
+  let minPrice = Infinity;
+  let maxPrice = 0;
+
+  for (const row of rows) {
+    for (const c of row.color ?? []) {
+      if (c) colorSet.add(c.trim().toLowerCase());
+    }
+    for (const s of row.size ?? []) {
+      if (s) sizeSet.add(s.trim().toUpperCase());
+    }
+    if (row.gender) {
+      genderSet.add(row.gender.trim().toLowerCase());
+    }
+    const p = Number(row.price);
+    if (!Number.isNaN(p)) {
+      if (p < minPrice) minPrice = p;
+      if (p > maxPrice) maxPrice = p;
+    }
+  }
+
+  const sizeOrder = ["XXS", "XS", "S", "M", "L", "XL", "XXL"];
+  const sizes = Array.from(sizeSet).sort((a, b) => {
+    const ia = sizeOrder.indexOf(a);
+    const ib = sizeOrder.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  return {
+    colors: Array.from(colorSet).sort((a, b) => a.localeCompare(b)),
+    sizes,
+    genders: Array.from(genderSet),
+    minPrice: minPrice === Infinity ? 0 : Math.floor(minPrice),
+    maxPrice: maxPrice === 0 ? 100 : Math.ceil(maxPrice),
+  };
 };
 
 export const LikeProduct = async (productId: number, userId: string) => {
@@ -416,43 +546,34 @@ export const RateProduct = async (
     throw new Error("product not found");
   }
 
-  await prisma.ratedProduct.upsert({
-    where: {
-      userId_productId: {
-        userId,
-        productId,
+  await prisma.$transaction(async (tx) => {
+    await tx.productReview.upsert({
+      where: {
+        userId_productId: {
+          userId,
+          productId,
+        },
       },
-    },
-    update: {
-      rating,
-    },
-    create: {
-      productId,
-      userId,
-      rating,
-    },
+      update: {
+        rating,
+      },
+      create: {
+        productId,
+        userId,
+        rating,
+        review: null,
+      },
+    });
+
+    await recalculateProductStats(tx, productId);
   });
 };
 
-export const calcProductRating = async (productId: number) => {
-  const agg = await prisma.ratedProduct.aggregate({
-    where: { productId },
-    _avg: { rating: true },
-  });
-
-  const avg = agg._avg.rating ?? 0;
-  const rounded = Math.round(avg * 100) / 100;
-
-  await prisma.product.update({
-    where: { id: productId },
-    data: { rating: rounded.toFixed(2) },
-  });
-};
-
-export const commentAboutProduct = async (
+export const upsertProductReview = async (
   productId: number,
   userId: string,
-  comment: string
+  review: string,
+  rating: number
 ) => {
   const product = await prisma.product.findUnique({
     where: { id: productId },
@@ -461,26 +582,58 @@ export const commentAboutProduct = async (
 
   if (!product) throw new Error("product not found");
 
-  await prisma.productComment.create({
-    data: {
-      productId,
-      userId,
-      comment,
-    },
+  return prisma.$transaction(async (tx) => {
+    const saved = await tx.productReview.upsert({
+      where: {
+        userId_productId: {
+          userId,
+          productId,
+        },
+      },
+      update: {
+        rating,
+        review,
+      },
+      create: {
+        productId,
+        userId,
+        rating,
+        review,
+      },
+    });
+
+    await recalculateProductStats(tx, productId);
+
+    return {
+      id: saved.id,
+      rating: saved.rating,
+      review: saved.review,
+      created_at: saved.createdAt.toISOString(),
+      updated_at: saved.updatedAt.toISOString(),
+    };
   });
 };
 
-export const deleteComment = async (commentId: number, userId: string) => {
-  const res = await prisma.productComment.deleteMany({
+export const deleteReview = async (reviewId: number, userId: string) => {
+  const existing = await prisma.productReview.findFirst({
     where: {
-      id: commentId,
+      id: reviewId,
       userId,
     },
+    select: { id: true, productId: true },
   });
 
-  if (res.count === 0) {
-    throw new Error("comment not found");
+  if (!existing) {
+    throw new Error("review not found");
   }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.productReview.delete({
+      where: { id: existing.id },
+    });
+
+    await recalculateProductStats(tx, existing.productId);
+  });
 };
 
 export const getInCartProducts = async (userId: string) => {

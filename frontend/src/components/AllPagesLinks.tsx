@@ -27,6 +27,10 @@ const allPagesLinks = [
     href: "/cart",
   },
   {
+    label: "My Orders",
+    href: "/ordering",
+  },
+  {
     label: "My Profile",
     href: "/profile",
   },
@@ -93,7 +97,10 @@ const AllPagesLinks = () => {
             : { top: "90%", opacity: 0, scale: 0 }
         }
         transition={{ duration: 0.3, ease: "easeInOut", type: "spring" }}
-        className="absolute origin-top-left bg-white dark:bg-black left-0 p-2 rounded-sm border border-primary flex flex-col gap-1"
+        className={cn(
+          "absolute origin-top-left bg-varWhite left-0 p-2 rounded-xl border border-primary/50 shadow-xl flex flex-col gap-1 min-w-[160px] z-50",
+          isOpen ? "pointer-events-auto" : "pointer-events-none"
+        )}
       >
         {allPagesLinks &&
           allPagesLinks.map(
@@ -105,16 +112,16 @@ const AllPagesLinks = () => {
               >
                 <div
                   className={cn(
-                    "px-2 py-0.5 rounded-sm w-full group hover:primary10",
-                    pathNameState === link.href ? "bg-primary10" : "bg-primary0"
+                    "px-2.5 py-1 rounded-lg w-full group hover:bg-primary10 transition-colors",
+                    pathNameState === link.href ? "bg-primary10 font-semibold" : "bg-primary0"
                   )}
                 >
                   <div
                     className={cn(
-                      "group-hover:translate-x-0 transition-translate duration-150",
+                      "group-hover:translate-x-1 transition-transform duration-150",
                       pathNameState === link.href
-                        ? "translate-x-0"
-                        : "-translate-x-1"
+                        ? "translate-x-0.5 text-primary"
+                        : "translate-x-0"
                     )}
                   >
                     {link.label}

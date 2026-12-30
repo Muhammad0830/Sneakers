@@ -2,8 +2,6 @@
 import useApiQuery from "@/hooks/useApiQuery";
 import React, { useEffect, useRef, useState } from "react";
 import { Product, ProductsDataProps } from "@/types/types";
-import { useCustomToast } from "@/context/CustomToastContext";
-import { useTranslations } from "next-intl";
 import ProductCard from "./ProductCard";
 import { usePathname } from "@/i18n/navigation";
 
@@ -12,8 +10,6 @@ const RecommendedProducts = () => {
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(1);
   const limit = 12;
-  const { showLoadingToast, hideLoadingToast } = useCustomToast();
-  const t = useTranslations("Shop");
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const pathName = usePathname();
 
@@ -24,12 +20,6 @@ const RecommendedProducts = () => {
 
   // when new data arrives → append to state
   useEffect(() => {
-    if (isLoading) {
-      showLoadingToast(t("Loading the data"));
-    } else {
-      setTimeout(() => hideLoadingToast(), 1000);
-    }
-
     if (data?.data) {
       setAllProducts((prev) => {
         const newProducts = data.data.filter(
@@ -39,7 +29,7 @@ const RecommendedProducts = () => {
       });
       setHasMore(data?.hasMore || false);
     }
-  }, [data, isLoading]); // eslint-disable-line
+  }, [data]);
 
   useEffect(() => {
     if (!observerRef.current || !hasMore || isError) return;

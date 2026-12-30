@@ -18,6 +18,9 @@ type AuthContextType = {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  logoutConfirmOpen: boolean;
+  setLogoutConfirmOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  requestLogout: () => void;
   setError: React.Dispatch<
     React.SetStateAction<"login" | "signup" | "logout" | null>
   >;
@@ -32,6 +35,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const pathname = usePathname();
   const [error, setError] = useState<"login" | "signup" | "logout" | null>(
     null
@@ -129,6 +133,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
+  const requestLogout = useCallback(() => {
+    setLogoutConfirmOpen(true);
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -137,6 +145,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         login,
         register,
         logout,
+        logoutConfirmOpen,
+        setLogoutConfirmOpen,
+        requestLogout,
         error,
         setError,
         success,

@@ -68,6 +68,15 @@ sneakersRouter.get("/product/:id", auth_1.optionalAuth, async (req, res) => {
         }
     }
 });
+sneakersRouter.get("/filters", async (_req, res) => {
+    try {
+        const metadata = await (0, product_1.getProductFiltersMetadata)();
+        return res.status(200).json(metadata);
+    }
+    catch (err) {
+        return res.status(500).json({ message: err.message });
+    }
+});
 sneakersRouter.get("/trending", async (_req, res) => {
     try {
         const data = await (0, product_1.getTrendingProducts)();
@@ -227,7 +236,6 @@ sneakersRouter.post("/product/rate", auth_1.requireAuth, async (req, res) => {
             return res.status(400).json({ message: "invalid request" });
         }
         await (0, product_1.RateProduct)(id, userId, numericRating);
-        await (0, product_1.calcProductRating)(id);
         return res.status(200).json({ message: "success" });
     }
     catch (err) {
@@ -239,20 +247,27 @@ sneakersRouter.post("/product/rate", auth_1.requireAuth, async (req, res) => {
         }
     }
 });
-sneakersRouter.post("/product/comment", auth_1.requireAuth, async (req, res) => {
+sneakersRouter.post("/product/review", auth_1.requireAuth, async (req, res) => {
     try {
         const id = Number(req.body.id);
-        const { comment } = req.body;
+        const reviewText = typeof req.body.review === "string" ? req.body.review.trim() : "";
+        const numericRating = Number(req.body.rating);
         const userId = req.user?.userId ? String(req.user.userId) : null;
-        if (!id ||
-            Number.isNaN(id) ||
-            !userId ||
-            !comment ||
-            !String(comment).trim()) {
+        if (!id || Number.isNaN(id) || !userId) {
             return res.status(400).json({ message: "invalid request" });
         }
-        await (0, product_1.commentAboutProduct)(id, userId, String(comment).trim());
-        return res.status(200).json({ message: "success" });
+        if (!reviewText) {
+            return res
+                .status(400)
+                .json({ message: "Please write your review text." });
+        }
+        if (!numericRating || numericRating < 1 || numericRating > 5) {
+            return res
+                .status(400)
+                .json({ message: "Please select a rating between 1 and 5 stars." });
+        }
+        const saved = await (0, product_1.upsertProductReview)(id, userId, reviewText, numericRating);
+        return res.status(200).json({ message: "success", review: saved });
     }
     catch (err) {
         if (res.status) {
@@ -287,14 +302,14 @@ sneakersRouter.post("/placeOrder", auth_1.requireAuth, async (req, res) => {
         }
     }
 });
-sneakersRouter.delete("/product/comment/:id", auth_1.requireAuth, async (req, res) => {
+sneakersRouter.delete("/product/review/:id", auth_1.requireAuth, async (req, res) => {
     try {
         const id = parseInt(req.params.id);
         const userId = req.user?.userId ? String(req.user.userId) : null;
         if (!id || Number.isNaN(id) || !userId) {
             return res.status(400).json({ message: "invalid request" });
         }
-        await (0, product_1.deleteComment)(id, userId);
+        await (0, product_1.deleteReview)(id, userId);
         return res.status(200).json({ message: "success" });
     }
     catch (err) {

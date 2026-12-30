@@ -1,71 +1,100 @@
-import FILTER_COMPONENTS from "@/utils/Filter_components";
-import { useTheme } from "next-themes";
+"use client";
+import React from "react";
+import { ColorFilter } from "@/components/ColorFilter";
+import { GenderFilter } from "@/components/GenderFilter";
+import { PriceFilter } from "@/components/PriceFilter";
+import { cn } from "@/lib/utils";
 
 export default function FilterPopOver({
   Filter,
   selectedValues,
   setSelectedValues,
+  availableColors,
+  availableSizes,
 }: {
   Filter: string;
   selectedValues: string[];
   setSelectedValues: (values: string[]) => void;
-  index: number;
+  index?: number;
+  availableColors?: string[];
+  availableSizes?: string[];
 }) {
-  const { theme } = useTheme();
-  const CustomFilter = FILTER_COMPONENTS[Filter];
-
-  if (CustomFilter) {
+  if (Filter === "Color") {
     return (
-      <CustomFilter selected={selectedValues} setSelected={setSelectedValues} />
+      <ColorFilter
+        selected={selectedValues}
+        setSelected={setSelectedValues}
+        availableColors={availableColors}
+      />
     );
   }
 
-  // Default fallback UI (e.g., for Size)
-  const options =
-    {
-      Size: ["XS", "S", "M", "L", "XL"],
-    }[Filter] || [];
+  if (Filter === "Gender") {
+    return (
+      <GenderFilter selected={selectedValues} setSelected={setSelectedValues} />
+    );
+  }
+
+  if (Filter === "Price") {
+    return (
+      <PriceFilter selected={selectedValues} setSelected={setSelectedValues} />
+    );
+  }
+
+  const sizes =
+    availableSizes && availableSizes.length > 0
+      ? availableSizes
+      : ["XS", "S", "M", "L", "XL"];
+
+  const normalized = selectedValues.map((s) => s.toUpperCase());
+
+  const toggleSize = (size: string) => {
+    const upper = size.toUpperCase();
+    if (normalized.includes(upper)) {
+      setSelectedValues(normalized.filter((v) => v !== upper));
+    } else {
+      setSelectedValues([...normalized, upper]);
+    }
+  };
 
   return (
-    <div className="grid grid-cols-3 sm:min-w-[12rem] gap-2">
-      {options.map((option) => (
-        <label
-          key={option}
-          htmlFor={option}
-          className="flex items-center gap-2 cursor-pointer sm:py-0.5 sm:px-1.5 px-2 py-1 overflow-hidden rounded-sm border border-blue-800 relative"
-        >
-          <input
-            type="checkbox"
-            id={option}
-            checked={selectedValues.includes(option)}
-            onChange={() =>
-              setSelectedValues(
-                selectedValues.includes(option)
-                  ? selectedValues.filter((v) => v !== option)
-                  : [...selectedValues, option]
-              )
-            }
-            className="sr-only peer"
-          />
-          <div
-            className={`w-3 h-3 rounded-full border-1 border-blue-700 flex items-center justify-center peer-checked:bg-blue-600 peer-checked:border-blue-600 transition-colors duration-300`}
-          ></div>
-          <label
-            htmlFor={option}
-            className="cursor-pointer select-none text-nowrap sm:text-md text-sm"
+    <div className="flex flex-col gap-2 min-w-[14rem]">
+      <div className="flex items-center justify-between text-xs text-foreground/70 px-0.5">
+        <span>
+          {normalized.length > 0
+            ? `${normalized.length} sizes selected`
+            : "All sizes"}
+        </span>
+        {normalized.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSelectedValues([])}
+            className="text-red-500 hover:underline font-semibold cursor-pointer"
           >
-            {option}
-          </label>
-          <div
-            className={`absolute top-0 bottom-0 left-0 right-0 -z-10 translate-x-[100%] peer-checked:translate-x-[0%] transition-transform duration-300`}
-            style={{
-              background: `linear-gradient(to right, transparent 30%, ${
-                theme === "light" ? "#c7ebf0" : "#4596ed"
-              })`,
-            }}
-          ></div>
-        </label>
-      ))}
+            Clear
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {sizes.map((option) => {
+          const isChecked = normalized.includes(option.toUpperCase());
+          return (
+            <button
+              type="button"
+              key={option}
+              onClick={() => toggleSize(option)}
+              className={cn(
+                "py-2 px-3 rounded-md border text-sm font-semibold transition-all cursor-pointer text-center",
+                isChecked
+                  ? "border-primary bg-primary text-black shadow-[0_0_10px_rgba(36,248,156,0.35)]"
+                  : "border-foreground/15 bg-background/40 hover:border-primary/50 text-foreground"
+              )}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

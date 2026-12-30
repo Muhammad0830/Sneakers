@@ -42,7 +42,7 @@ const RateDropdown = ({
     <div className="relative flex justify-center z-20" ref={parentRef}>
       <button
         onClick={() => setOpen(!open)}
-        className="rounded-sm lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px01px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+        className="rounded-sm lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
       >
         <span className="lg:block hidden text-white font-semibold">
           {t("Rate")}
@@ -58,8 +58,8 @@ const RateDropdown = ({
         className={cn(
           "absolute p-2 rounded-sm border border-primary bg-white dark:bg-black transition-all duration-300 origin-bottom flex flex-col items-center justify-center",
           open
-            ? "bottom-[115%] opacity-100 scale-[1]"
-            : "bottom-[90%] opacity-0 scale-[0]"
+            ? "bottom-[115%] opacity-100 scale-[1] pointer-events-auto"
+            : "bottom-[90%] opacity-0 scale-[0] pointer-events-none"
         )}
       >
         <div className="flex items-center mb-2">

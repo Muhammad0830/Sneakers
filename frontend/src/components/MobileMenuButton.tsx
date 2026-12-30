@@ -94,18 +94,18 @@ const MobileMenuButton = ({
             </button>
             <button
               onClick={() => {
-                setSelected("myComments");
-                router.push("/profile?mode=myComments");
+                setSelected("myReviews");
+                router.push("/profile?mode=myReviews");
                 setTimeout(() => {
                   setMobileMenuOpen(false);
                 }, 300);
               }}
               className={cn(
                 "px-3 py-1 w-full cursor-pointer font-semibold sm:text-xl text-[16px] transition-all sm:duration-200 duration-150 rounded-sm",
-                selected === "myComments" ? "bg-primary" : ""
+                selected === "myReviews" ? "bg-primary" : ""
               )}
             >
-              {t("My Comments")}
+              {t("My Reviews")}
             </button>
           </div>
         </div>

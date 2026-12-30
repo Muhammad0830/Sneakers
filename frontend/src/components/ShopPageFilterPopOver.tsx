@@ -1,55 +1,35 @@
+"use client";
 import React, { Dispatch, SetStateAction } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown } from "lucide-react";
 import FilterPopOver from "./filterPopOver";
 import { appliedFiltersType, MoreFiltersType } from "@/types/types";
-import Button from "./ui/CustomButton";
 import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
 
 interface Props {
   selectedPopUp: MoreFiltersType | null;
   filter: MoreFiltersType;
   index: number;
-  selectedValuesMap: {
-    [key: string]: string[];
-  };
+  selectedValuesMap: { [key: string]: string[] };
   setSelectedValuesMap: Dispatch<SetStateAction<{ [key: string]: string[] }>>;
   setSelectedPopUp: Dispatch<SetStateAction<MoreFiltersType | null>>;
-  existing: appliedFiltersType | undefined;
-  currentName: string;
-  currentValues: string[];
-  toggleFilter: (
-    name: string,
-    type: "apply" | "remove" | "update" | "none"
-  ) => void;
-  defaultValues: {
-    Gender: string[];
-    Size: string[];
-    Price: string[];
-    Color: string[];
-  };
-  appliedFilters: appliedFiltersType[];
-  showToast: {
-    (
-      type: "warning" | "success" | "error" | "info",
-      title: string,
-      message: string
-    ): void;
-    (type: "loading", message: string): void;
-  };
-  hasChanges: (
-    defaultValues: {
-      Gender: string[];
-      Size: string[];
-      Price: string[];
-      Color: string[];
-    },
-    selectedValuesMap: { [key: string]: string[] },
-    currentName: "Gender" | "Size" | "Price" | "Color"
-  ) => boolean;
-  arraysHaveSameValues: (
-    a: string[] | appliedFiltersType[] | undefined,
-    b: string[] | appliedFiltersType[] | undefined
-  ) => boolean | undefined;
-  isDummyDataWorking: boolean;
+  appliedEntry: appliedFiltersType | undefined;
+  onApplyFilter: (name: string, values: string[]) => void;
+  onClearFilter: (name: string) => void;
+  availableColors?: string[];
+  availableSizes?: string[];
+}
+
+function getActiveBadgeCount(
+  name: string,
+  entry?: appliedFiltersType
+): number {
+  if (!entry) return 0;
+  if (name === "Price") {
+    return entry.selectedValues.some((v) => v && v.trim() !== "") ? 1 : 0;
+  }
+  return entry.selectedValues.length;
 }
 
 const ShopPageFilterPopOver = ({
@@ -59,176 +39,120 @@ const ShopPageFilterPopOver = ({
   selectedValuesMap,
   setSelectedValuesMap,
   setSelectedPopUp,
-  existing,
-  currentName,
-  currentValues,
-  toggleFilter,
-  defaultValues,
-  appliedFilters,
-  showToast,
-  hasChanges,
-  arraysHaveSameValues,
-  isDummyDataWorking,
+  appliedEntry,
+  onApplyFilter,
+  onClearFilter,
+  availableColors,
+  availableSizes,
 }: Props) => {
-  const toastT = useTranslations("Toast");
   const t = useTranslations("Shop");
+  const isOpen = selectedPopUp?.name === filter.name;
+  const draftValues = selectedValuesMap[filter.name] || [];
+  const activeCount = getActiveBadgeCount(filter.name, appliedEntry);
+  const isActive = activeCount > 0;
+
+  const hasDraftSelection =
+    filter.name === "Price"
+      ? Boolean(draftValues[0] || draftValues[1])
+      : draftValues.length > 0;
+
   return (
-    <>
-      <Button
+    <div className="relative">
+      <button
+        type="button"
         onClick={() => {
-          if (selectedPopUp?.name === filter.name) {
+          if (isOpen) {
             setSelectedPopUp(null);
           } else {
             setSelectedPopUp(filter);
           }
         }}
-        isCursorPointer={selectedPopUp?.name === filter.name ? false : true}
-        className={`text-xl border-[2px] lg:min-w-[6rem] min-w-[4rem] z-20 ${
-          selectedPopUp?.name === filter.name ? "popUpActive" : ""
-        } ${filter.isActive ? "active" : ""}`}
-        variants="borderedWithShadow"
+        className={cn(
+          "inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 font-semibold text-sm lg:text-base transition-all cursor-pointer",
+          isActive
+            ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.35)]"
+            : isOpen
+            ? "border-primary bg-varWhite text-foreground shadow-[0_0_10px_rgba(36,248,156,0.2)]"
+            : "border-primary/60 bg-varWhite text-foreground hover:border-primary"
+        )}
       >
-        {t(`${filter.name}`)}
-      </Button>
+        <span>{t(filter.name)}</span>
+        {activeCount > 0 && (
+          <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-xs font-bold bg-black/85 text-primary">
+            {activeCount}
+          </span>
+        )}
+        <ChevronDown
+          className={cn(
+            "w-4 h-4 transition-transform duration-200",
+            isOpen ? "rotate-180" : "rotate-0"
+          )}
+        />
+      </button>
 
-      <div
-        className={`popup absolute border border-primary bg-white dark:bg-black p-2 rounded-md z-10 left-[50%] translate-x-[-50%] flex justify-center ${
-          selectedPopUp?.name === filter.name ? "active" : "inactive"
-        }`}
-      >
-        <div className="flex flex-col gap-2 relative overflow-hidden">
-          <FilterPopOver
-            Filter={filter.name}
-            index={index}
-            selectedValues={selectedValuesMap[filter.name] || []}
-            setSelectedValues={(newValues: string[]) => {
-              setSelectedValuesMap((prev) => ({
-                ...prev,
-                [filter.name]: newValues,
-              }));
-            }}
-          />
-          <div className="flex items-center gap-2 justify-between">
-            <button
-              onClick={() => {
-                setSelectedPopUp(null);
-              }}
-              className="z-10 bg-primary rounded-sm border-blue-700 px-3 py-0.5 cursor-pointer text-white"
-            >
-              {t("Close")}
-            </button>
-            <button
-              className={`overflow-hidden relative rounded-sm flex justify-center border-blue-700 px-1.5 py-0.5 transition-colors duration-300 cursor-pointer text-white ${
-                !existing ||
-                !(
-                  JSON.stringify(currentValues) ===
-                  JSON.stringify(existing.selectedValues)
-                )
-                  ? "bg-blue-500"
-                  : "bg-red-500"
-              }`}
-              onClick={() => {
-                if (
-                  (currentName === "Size" ||
-                    currentName === "Color" ||
-                    currentName === "Price" ||
-                    currentName === "Gender") &&
-                  hasChanges(defaultValues, selectedValuesMap, currentName) ===
-                    false &&
-                  filter.isActive
-                ) {
-                  toggleFilter(currentName, "remove");
-                } else if (
-                  (currentName === "Size" ||
-                    currentName === "Color" ||
-                    currentName === "Price" ||
-                    currentName === "Gender") &&
-                  hasChanges(defaultValues, selectedValuesMap, currentName) ===
-                    false
-                ) {
-                  showToast(
-                    "warning",
-                    toastT("Warning"),
-                    toastT("Please make at least one change")
-                  );
-                } else if (selectedPopUp?.name) {
-                  if (currentValues.length === 0) {
-                    showToast(
-                      "warning",
-                      toastT("Warning"),
-                      toastT("Please make at least one change")
-                    );
-                    return;
-                  }
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            className="absolute top-[calc(100%+0.5rem)] left-1/2 -translate-x-1/2 z-50 rounded-xl border border-primary/50 bg-varWhite p-3.5 shadow-2xl"
+          >
+            <div className="flex flex-col gap-3">
+              <FilterPopOver
+                Filter={filter.name}
+                index={index}
+                selectedValues={draftValues}
+                availableColors={availableColors}
+                availableSizes={availableSizes}
+                setSelectedValues={(newValues: string[]) => {
+                  setSelectedValuesMap((prev) => ({
+                    ...prev,
+                    [filter.name]: newValues,
+                  }));
+                }}
+              />
 
-                  if (!existing) {
-                    toggleFilter(currentName, "apply");
-                    if (isDummyDataWorking)
-                      showToast(
-                        "error",
-                        toastT("Internal server error"),
-                        toastT("Some functions may not work properly")
-                      );
-                  } else if (
-                    JSON.stringify(currentValues) ===
-                    JSON.stringify(existing.selectedValues)
-                  ) {
-                    toggleFilter(currentName, "remove");
-                  } else {
-                    toggleFilter(currentName, "update");
-                  }
-                }
-              }}
-            >
-              <span
-                className={`absolute transition-transform duration-300 ${
-                  filter.isActive &&
-                  appliedFilters.some((f) => f.name === selectedPopUp?.name)
-                    ? "translate-x-[300%]"
-                    : "translate-x-0"
-                }`}
-              >
-                {t("Apply")}
-              </span>
-              <span
-                className={`absolute transition-transform duration-300 ${
-                  filter.isActive &&
-                  arraysHaveSameValues(
-                    selectedValuesMap[filter.name],
-                    appliedFilters.find((f) => f.name === selectedPopUp?.name)
-                      ?.selectedValues
-                  )
-                    ? "translate-x-0"
-                    : filter.isActive &&
-                      selectedValuesMap[filter.name] !==
-                        appliedFilters.find(
-                          (f) => f.name === selectedPopUp?.name
-                        )?.selectedValues
-                    ? "translate-x-[300%]"
-                    : "-translate-x-[300%]"
-                }`}
-              >
-                {t("Cancel")}
-              </span>
-              <span
-                className={`relative transition-transform duration-300 ${
-                  filter.isActive &&
-                  !arraysHaveSameValues(
-                    selectedValuesMap[filter.name],
-                    appliedFilters.find((f) => f.name === selectedPopUp?.name)
-                      ?.selectedValues
-                  )
-                    ? "translate-x-0"
-                    : "-translate-x-[300%]"
-                }`}
-              >
-                {t("Update")}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-foreground/10">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPopUp(null)}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold border border-foreground/15 hover:bg-foreground/5 text-foreground/80 cursor-pointer transition-colors"
+                >
+                  {t("Close")}
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  {(isActive || hasDraftSelection) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearFilter(filter.name);
+                        setSelectedPopUp(null);
+                      }}
+                      className="px-3 py-1.5 rounded-md text-xs font-semibold border border-red-500/40 text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
+                    >
+                      {t("Clear")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyFilter(filter.name, draftValues);
+                      setSelectedPopUp(null);
+                    }}
+                    className="px-3.5 py-1.5 rounded-md text-xs font-bold bg-primary text-black hover:brightness-105 shadow-[0_0_10px_rgba(36,248,156,0.3)] cursor-pointer transition-all"
+                  >
+                    {t("Apply")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 };
 

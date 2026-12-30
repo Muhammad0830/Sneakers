@@ -60,9 +60,6 @@ async function main() {
       color: p.color ?? [],
       size: p.size ?? [],
       price: p.price,
-      rating: p.rating ?? "0",
-      reviews: p.reviews ?? [],
-      reviewsCount: (p.reviews ?? []).length,
       gender: p.gender ?? null,
       variants: p.variants ?? [],
       keyFeatures: p.keyFeatures ?? [],
@@ -72,7 +69,12 @@ async function main() {
     await prisma.product.upsert({
       where: { id: p.id },
       update: payload,
-      create: { id: p.id, ...payload },
+      create: {
+        id: p.id,
+        ...payload,
+        rating: p.rating ?? "0",
+        reviewsCount: 0,
+      },
     });
   }
 

@@ -1,17 +1,16 @@
 "use client";
-import React from "react";
-
+import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import Button from "@/components/ui/CustomButton";
-import Link from "next/link";
+import Breadcrumb from "@/components/ui/Breadcrumb";
+import { Link, useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 import GoogleIconSVG from "@/components/ui/GoogleIconSVG";
 import { useAuth } from "@/context/AuthContext";
 import { useCustomToast } from "@/context/CustomToastContext";
-import { useRouter } from "next/navigation";
+import { Eye, EyeOff, Lock, Mail, User as UserIcon } from "lucide-react";
 
 export default function AuthClient() {
   const searchParams = useSearchParams();
@@ -20,9 +19,6 @@ export default function AuthClient() {
 
   const modeFromUrl = searchParams.get("mode") || "signup";
 
-  const [mode, setMode] = useState<"signin" | "signup">(
-    modeFromUrl === "signin" ? "signin" : "signup"
-  );
   const [customMode, setCustomMode] = useState<"signin" | "signup">(
     modeFromUrl === "signin" ? "signin" : "signup"
   );
@@ -32,11 +28,12 @@ export default function AuthClient() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
     const resolvedMode = modeFromUrl === "signin" ? "signin" : "signup";
-    setMode(resolvedMode);
     setCustomMode(resolvedMode);
   }, [modeFromUrl]);
 
@@ -50,9 +47,9 @@ export default function AuthClient() {
           ? "Failed to signup"
           : "Failed to Logout",
         error === "login"
-          ? "Please check your credentials and try again"
+          ? "Please check your credentials (and email confirmation) and try again."
           : error === "signup"
-          ? "Please try again"
+          ? "Please verify your email format and password (min 6 chars)."
           : "Internal server error"
       );
       setError(null);
@@ -75,16 +72,25 @@ export default function AuthClient() {
             : "Come back anytime"
         )
       );
+      const action = success;
       setSuccess(null);
-      if (success === "signup" || success === "login") router.push("/");
+      if (action === "login") router.push("/home");
+      else if (action === "signup") router.push("/home");
     }
   }, [success]); // eslint-disable-line
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === "signup") {
-      if (name && email && password) {
-        await register(name, email, password);
+    if (submitting) return;
+
+    if (customMode === "signup") {
+      if (name.trim() && email.trim() && password) {
+        setSubmitting(true);
+        try {
+          await register(name.trim(), email.trim(), password);
+        } finally {
+          setSubmitting(false);
+        }
       } else {
         showToast(
           "warning",
@@ -93,8 +99,13 @@ export default function AuthClient() {
         );
       }
     } else {
-      if (email && password) {
-        await login(email, password);
+      if (email.trim() && password) {
+        setSubmitting(true);
+        try {
+          await login(email.trim(), password);
+        } finally {
+          setSubmitting(false);
+        }
       } else {
         showToast(
           "warning",
@@ -105,92 +116,130 @@ export default function AuthClient() {
     }
   };
 
+  const handleGoogleClick = () => {
+    showToast(
+      "info",
+      "Email & Password Active",
+      "Please sign in or register with your email and password."
+    );
+  };
+
   if (loading) {
-    return <div>Loading...</div>;
+    return (
+      <div className="lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] pt-4 pb-16 min-h-[calc(100vh-76px)] flex flex-col gap-6">
+        <div className="h-7 w-44 rounded-lg bg-foreground/10 animate-pulse" />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="w-full max-w-[880px] h-[440px] rounded-3xl bg-varWhite border border-primary/30 animate-pulse" />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="h-screen lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] pt-4">
-      <div className="absolute">
-        PathName: <span>Home</span>
-        <span>/Auth/{mode}</span>
-      </div>
-      <div className="flex h-[90%] items-center justify-center">
-        <div className="relative md:min-w-[700px] min-w-[300px] w-[900px] flex items-center justify-between gap-5 rounded-lg border border-primary overflow-hidden p-4">
+    <div className="min-h-[calc(100vh-76px)] lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] pt-4 pb-14 flex flex-col">
+      <Breadcrumb
+        items={[
+          { label: customMode === "signin" ? t("Sign In") : t("SignUp") },
+        ]}
+      />
+
+      <div className="flex-1 flex items-center justify-center mt-6">
+        <div className="relative w-full max-w-[900px] flex items-center justify-between gap-6 rounded-3xl border-2 border-primary/45 bg-varWhite shadow-xl overflow-hidden p-6 sm:p-8 min-h-[470px]">
+          {/* Sign Up Form Panel */}
           <div
             className={cn(
-              "sm:w-1/2 w-full flex flex-col gap-2 items-center transition-all duration-1000 z-10",
+              "sm:w-1/2 w-full flex flex-col gap-3 items-center transition-all duration-700 z-10",
               customMode === "signin"
-                ? "opacity-0 -translate-x-[150%]"
-                : "opacity-100 -translate-x-[0%]"
+                ? "sm:opacity-0 sm:-translate-x-[150%] hidden sm:flex pointer-events-none"
+                : "opacity-100 translate-x-0 flex"
             )}
           >
-            <div className="flex justify-center text-primary text-4xl font-bold">
+            <div className="text-primary text-3xl sm:text-4xl font-extrabold">
               {t("SignUp")}
             </div>
-            <div className="text-center justify-center w-[80%] text-lg">
+            <p className="text-center text-sm sm:text-base text-foreground/70 max-w-xs">
               {t("Create an account and shop your favorites!")}
-            </div>
-            <div className="mt-2 text-sm">{t("Enter your details below")}</div>
+            </p>
+
             <form
               onSubmit={handleSubmit}
-              className="w-full flex flex-col gap-2"
+              className="w-full flex flex-col gap-3 mt-2"
             >
-              <div className="border border-primary rounded-md overflow-hidden">
+              <div className="relative flex items-center">
+                <UserIcon className="w-4 h-4 text-foreground/45 absolute left-3 pointer-events-none" />
                 <input
                   onChange={(e) => setName(e.target.value)}
                   value={name}
                   type="text"
-                  className="w-full h-full p-2"
+                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-foreground/15 bg-background/60 text-sm focus:outline-none focus:border-primary"
                   placeholder={t("Name")}
                 />
               </div>
-              <div className="border border-primary rounded-md overflow-hidden">
+
+              <div className="relative flex items-center">
+                <Mail className="w-4 h-4 text-foreground/45 absolute left-3 pointer-events-none" />
                 <input
                   onChange={(e) => setEmail(e.target.value)}
                   value={email}
                   type="email"
-                  className="w-full h-full p-2"
+                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-foreground/15 bg-background/60 text-sm focus:outline-none focus:border-primary"
                   placeholder={t("Email")}
                 />
               </div>
-              <div className="border border-primary rounded-md overflow-hidden">
+
+              <div className="relative flex items-center">
+                <Lock className="w-4 h-4 text-foreground/45 absolute left-3 pointer-events-none" />
                 <input
                   onChange={(e) => setPassword(e.target.value)}
                   value={password}
-                  type="password"
-                  className="w-full h-full p-2"
+                  type={showPassword ? "text" : "password"}
+                  className="w-full h-11 pl-9 pr-10 rounded-xl border border-foreground/15 bg-background/60 text-sm focus:outline-none focus:border-primary"
                   placeholder={t("Password")}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  aria-label="Toggle password visibility"
+                  className="absolute right-3 text-foreground/50 hover:text-foreground cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
+
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full pt-1">
                 <Button
                   type="submit"
-                  wrapperClassName="flex-1 w-full sm:w-auto "
-                  className="flex justify-center items-center text-white"
+                  disabled={submitting}
+                  wrapperClassName="flex-1 w-full sm:w-auto"
+                  className="flex justify-center items-center text-white font-bold py-2.5"
                 >
-                  {t("Register")}
+                  {submitting ? "Creating..." : t("Register")}
                 </Button>
                 <button
                   type="button"
-                  className="flex-1  w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md"
+                  onClick={handleGoogleClick}
+                  className="flex-1 w-full sm:w-auto cursor-pointer py-2.5 px-3 flex items-center justify-center gap-1.5 border border-foreground/15 hover:border-primary rounded-lg text-sm font-semibold transition-colors"
                 >
-                  <div>
-                    <GoogleIconSVG />
-                  </div>
+                  <GoogleIconSVG />
                   <span>{t("withGoogle")}</span>
                 </button>
               </div>
-              <div className="text-center flex gap-2 items-center justify-center">
-                {t("Already have an Account?")}
+
+              <div className="text-center text-sm flex gap-1.5 items-center justify-center pt-1">
+                <span className="text-foreground/70">
+                  {t("Already have an Account?")}
+                </span>
                 <Link
                   onClick={() => {
                     setCustomMode("signin");
-                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
-                  href={`/auth?mode=signin`}
+                  href="/auth?mode=signin"
                 >
-                  <span className="text-primary font-semibold underline">
+                  <span className="text-primary font-bold hover:underline">
                     {t("sign in")}
                   </span>
                 </Link>
@@ -198,71 +247,90 @@ export default function AuthClient() {
             </form>
           </div>
 
+          {/* Sign In Form Panel */}
           <div
             className={cn(
-              "sm:w-1/2 flex sm:relative absolute inset-0 px-4 sm:px-0 flex-col gap-2 items-center justify-center transition-all duration-1000 z-10",
+              "sm:w-1/2 w-full flex flex-col gap-3 items-center justify-center transition-all duration-700 z-10",
               customMode === "signin"
-                ? "opacity-100 translate-x-[0%]"
-                : "opacity-0 translate-x-[150%]"
+                ? "opacity-100 translate-x-0 flex"
+                : "sm:opacity-0 sm:translate-x-[150%] hidden sm:flex pointer-events-none"
             )}
           >
-            <div className="flex justify-center text-primary text-4xl font-bold">
+            <div className="text-primary text-3xl sm:text-4xl font-extrabold">
               {t("Sign In")}
             </div>
-            <div className="text-center justify-center w-[80%] text-lg">
+            <p className="text-center text-sm sm:text-base text-foreground/70 max-w-xs">
               {t("Welcome back")}
-            </div>
-            <div className="mt-2 text-sm">{t("Enter your details below")}</div>
+            </p>
+
             <form
               onSubmit={handleSubmit}
-              className="w-full flex flex-col gap-2"
+              className="w-full flex flex-col gap-3 mt-2"
             >
-              <div className="border border-primary rounded-md overflow-hidden">
+              <div className="relative flex items-center">
+                <Mail className="w-4 h-4 text-foreground/45 absolute left-3 pointer-events-none" />
                 <input
                   onChange={(e) => setEmail(e.target.value)}
                   value={email}
                   type="email"
-                  className="w-full h-full p-2"
-                  placeholder="Email"
+                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-foreground/15 bg-background/60 text-sm focus:outline-none focus:border-primary"
+                  placeholder={t("Email")}
                 />
               </div>
-              <div className="border border-primary rounded-md overflow-hidden">
+
+              <div className="relative flex items-center">
+                <Lock className="w-4 h-4 text-foreground/45 absolute left-3 pointer-events-none" />
                 <input
                   onChange={(e) => setPassword(e.target.value)}
                   value={password}
-                  type="password"
-                  className="w-full h-full p-2"
-                  placeholder="Password"
+                  type={showPassword ? "text" : "password"}
+                  className="w-full h-11 pl-9 pr-10 rounded-xl border border-foreground/15 bg-background/60 text-sm focus:outline-none focus:border-primary"
+                  placeholder={t("Password")}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  aria-label="Toggle password visibility"
+                  className="absolute right-3 text-foreground/50 hover:text-foreground cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-2 w-full">
+
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full pt-1">
                 <Button
                   type="submit"
-                  wrapperClassName="flex-1 w-full sm:w-auto "
-                  className="flex justify-center items-center text-white"
+                  disabled={submitting}
+                  wrapperClassName="flex-1 w-full sm:w-auto"
+                  className="flex justify-center items-center text-white font-bold py-2.5"
                 >
-                  {t("Login")}
+                  {submitting ? "Signing in..." : t("Login")}
                 </Button>
                 <button
                   type="button"
-                  className="flex-1 w-full sm:w-auto  cursor-pointer py-2 px-3 flex items-center justify-center gap-1 border border-primary rounded-md"
+                  onClick={handleGoogleClick}
+                  className="flex-1 w-full sm:w-auto cursor-pointer py-2.5 px-3 flex items-center justify-center gap-1.5 border border-foreground/15 hover:border-primary rounded-lg text-sm font-semibold transition-colors"
                 >
-                  <div className="flex">
-                    <GoogleIconSVG />
-                  </div>
+                  <GoogleIconSVG />
                   <span>{t("withGoogle")}</span>
                 </button>
               </div>
-              <div className="text-center flex gap-2 items-center justify-center">
-                {t("Don't have an Account?")}
+
+              <div className="text-center text-sm flex gap-1.5 items-center justify-center pt-1">
+                <span className="text-foreground/70">
+                  {t("Don't have an Account?")}
+                </span>
                 <Link
                   onClick={() => {
                     setCustomMode("signup");
-                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
-                  href={`/auth?mode=signup`}
+                  href="/auth?mode=signup"
                 >
-                  <span className="text-primary font-semibold underline">
+                  <span className="text-primary font-bold hover:underline">
                     {t("sign up")}
                   </span>
                 </Link>
@@ -270,21 +338,41 @@ export default function AuthClient() {
             </form>
           </div>
 
+          {/* Animated Sneaker Visual Panel (Desktop/Tablet) with symmetric mirrored gradient */}
           <div
             className={cn(
-              "absolute w-1/2 h-full sm:flex hidden items-center justify-center left-0 transition-translate duration-1000",
-              customMode === "signin" ? "" : "translate-x-full"
+              "absolute w-1/2 h-full sm:flex hidden items-center justify-center left-0 top-0 overflow-hidden transition-transform duration-700 pointer-events-none",
+              customMode === "signin" ? "translate-x-0" : "translate-x-full"
             )}
           >
+            {/* Left-anchored gradient (active in Sign In: outer left green -> center soft whitish-green) */}
             <div
               className={cn(
-                "relative md:min-w-[350px] min-w-[250px] w-[400px] aspect-square transition-transform duration-[1050ms]",
+                "absolute inset-0 bg-gradient-to-r from-primary/18 via-primary/6 to-transparent transition-opacity duration-700",
+                customMode === "signin" ? "opacity-100" : "opacity-0"
+              )}
+            />
+            {/* Right-anchored mirrored gradient (active in Sign Up: outer right green -> center soft whitish-green) */}
+            <div
+              className={cn(
+                "absolute inset-0 bg-gradient-to-l from-primary/18 via-primary/6 to-transparent transition-opacity duration-700",
+                customMode === "signup" ? "opacity-100" : "opacity-0"
+              )}
+            />
+            <div
+              className={cn(
+                "relative z-10 md:w-[320px] w-[240px] aspect-square transition-transform duration-700",
                 customMode === "signin"
-                  ? "rotate-0 -translate-y-[0px]"
-                  : "-rotate-45 -translate-y-[20px]"
+                  ? "rotate-0 translate-y-0"
+                  : "-rotate-25 -translate-y-3"
               )}
             >
-              <Image src="/sneakers.png" alt="sneakers" fill />
+              <Image
+                src="/sneakers.png"
+                alt="sneakers"
+                fill
+                className="object-contain drop-shadow-2xl"
+              />
             </div>
           </div>
         </div>

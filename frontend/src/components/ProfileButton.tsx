@@ -1,17 +1,29 @@
 "use client";
 import { useAuth } from "@/context/AuthContext";
-import { Link, useRouter } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { User } from "@/types/types";
+import {
+  Heart,
+  LogOut,
+  Package,
+  ShoppingCart,
+  User as UserIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import React, { useEffect, useRef, useState } from "react";
 
-const ProfileButton = ({ user }: { user: User }) => {
+const ProfileButton = ({
+  user,
+  onClickOverride,
+}: {
+  user: User;
+  onClickOverride?: () => void;
+}) => {
   const [open, setOpen] = useState(false);
 
   const dropDownRef = useRef<HTMLDivElement>(null);
-  const { logout } = useAuth();
-  const router = useRouter();
+  const { requestLogout } = useAuth();
   const t = useTranslations("NavBar");
 
   useEffect(() => {
@@ -32,80 +44,118 @@ const ProfileButton = ({ user }: { user: User }) => {
     };
   }, [open]);
 
-  const profileText = (user?.user?.name || "U")
+  const profileText = (user?.user?.name || user?.user?.email || "U")
     .split(" ")
-    .map((n: string, index: number) => (index < 2 ? n[0] : null)) // get first letters of first two words
-    .filter(Boolean) // remove null values
+    .map((n: string, index: number) => (index < 2 ? n[0]?.toUpperCase() : null))
+    .filter(Boolean)
     .join("");
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/auth?mode=signin");
+  const handleLogout = () => {
+    setOpen(false);
+    requestLogout();
   };
 
   return (
     <div className="relative" ref={dropDownRef}>
       <button
-        onClick={() => setOpen((prev) => !prev)}
-        className="aspect-square h-9 rounded-full flex items-center justify-center cursor-pointer bg-primary"
+        type="button"
+        aria-label="Open profile menu"
+        onClick={() => {
+          if (onClickOverride) {
+            onClickOverride();
+          } else {
+            setOpen((prev) => !prev);
+          }
+        }}
+        className="aspect-square h-9 rounded-full flex items-center justify-center cursor-pointer bg-primary text-black ring-2 ring-primary/30 hover:shadow-[0_0_12px_rgba(36,248,156,0.45)] transition-all"
       >
         <span
           className={cn(
-            "text-white font-bold",
-            profileText?.length === 1 ? "text-[16px]" : "text-[14px]"
+            "font-extrabold",
+            profileText?.length === 1 ? "text-[15px]" : "text-[13px]"
           )}
         >
           {profileText}
         </span>
       </button>
 
-      <div
-        className={cn(
-          "absolute right-0 lg:w-[20vw] w-[200px] p-2 rounded-sm border border-primary bg-white dark:bg-black transition-all duration-300 origin-top-right",
-          open
-            ? "scale-[1] opacity-100 top-[115%]"
-            : "scale-[0] opacity-0 top-[90%]"
-        )}
-      >
-        <Link
-          href={"/profile"}
-          onClick={() => setOpen(false)}
-          className="flex gap-2 items-center justify-between p-1 cursor-pointer rounded border border-primary/50 bg-primary/10 hover:bg-primary/20 w-full"
+      {!onClickOverride && (
+        <div
+          className={cn(
+            "absolute right-0 w-64 p-2.5 rounded-xl border border-primary/40 bg-varWhite shadow-2xl transition-all duration-200 origin-top-right z-50",
+            open
+              ? "scale-100 opacity-100 top-[120%] pointer-events-auto"
+              : "scale-95 opacity-0 top-[95%] pointer-events-none"
+          )}
         >
-          <div className="aspect-square h-9 rounded-full flex items-center justify-center cursor-pointer bg-primary">
-            <span
-              className={cn(
-                "text-white font-bold",
-                profileText?.length === 1 ? "text-[16px]" : "text-[14px]"
-              )}
-            >
-              {profileText}
-            </span>
-          </div>
-          <div className="flex flex-col items-start flex-1 w-[calc(100%-44px)]">
-            <span className="text-start lg:text-[16px] text-sm font-semibold w-full truncate">
-              {user.user.name}
-            </span>
-            <span className="text-start lg:text-sm text-xs font-normal inline-block w-full truncate line-clamp-1">
-              {user.user.email}
-            </span>
-          </div>
-        </Link>
-
-        <div className="mt-1 rounded-sm flex flex-col gap-1 justify-start items-start">
-          <button
-            onClick={() => {
-              handleLogout();
-              setOpen(false);
-            }}
-            className="group cursor-pointer text-start w-full px-2 py-0.5 rounded border border-primary/10 bg-[#ff0000]/70 text-white hover:bg-[#ff0000]"
+          <Link
+            href="/profile"
+            onClick={() => setOpen(false)}
+            className="flex gap-2.5 items-center p-2 cursor-pointer rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 w-full transition-colors"
           >
-            <span className="inline-block group-hover:translate-x-1.5 transition-translate duration-100">
-              {t("Logout")}
-            </span>
-          </button>
+            <div className="aspect-square h-9 rounded-full flex items-center justify-center bg-primary text-black shrink-0 font-extrabold text-sm">
+              {profileText}
+            </div>
+            <div className="flex flex-col items-start min-w-0 flex-1">
+              <span className="text-sm font-bold w-full truncate">
+                {user.user.name || "Sneaker Member"}
+              </span>
+              <span className="text-xs text-foreground/65 w-full truncate">
+                {user.user.email}
+              </span>
+            </div>
+          </Link>
+
+          <div className="mt-2 flex flex-col gap-1 text-sm">
+            <Link
+              href="/profile"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <UserIcon className="w-4 h-4 text-primary" />
+              <span>My Profile</span>
+            </Link>
+            <Link
+              href="/profile?mode=favourites"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <Heart className="w-4 h-4 text-primary" />
+              <span>Favourites</span>
+            </Link>
+            <Link
+              href="/cart"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <ShoppingCart className="w-4 h-4 text-primary" />
+              <span>{t("Cart")}</span>
+            </Link>
+            <Link
+              href="/ordering"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <Package className="w-4 h-4 text-primary" />
+              <span>My Orders</span>
+            </Link>
+          </div>
+
+          <div className="mt-2 pt-2 border-t border-foreground/10">
+            <button
+              type="button"
+              onClick={() => {
+                handleLogout();
+                setOpen(false);
+              }}
+              className="flex items-center gap-2.5 cursor-pointer w-full px-2.5 py-1.5 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white font-semibold text-sm transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{t("Logout")}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
