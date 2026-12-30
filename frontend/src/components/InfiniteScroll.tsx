@@ -1,43 +1,48 @@
 "use client";
+import { TestimonialType } from "@/types/types";
 import { motion } from "framer-motion";
+import { Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-interface NewsItem {
-  id: number;
-  title: string;
-}
-
 interface Props {
-  news: NewsItem[]; // fetched from backend
-  speed?: number; // pixels per second
+  testimonials: TestimonialType[];
+  speed?: number;
   direction?: "left" | "right";
 }
 
 export default function InfiniteScrollCards({
-  news,
-  speed = 100,
+  testimonials,
+  speed = 65,
   direction = "left",
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
 
-  // measure container width (for seamless loop)
   useEffect(() => {
     if (containerRef.current) {
-      setContainerWidth(containerRef.current.scrollWidth / 2); // half because we duplicate
+      setContainerWidth(containerRef.current.scrollWidth / 2);
     }
-  }, [news]);
+  }, [testimonials]);
 
-  const duration = containerWidth / speed;
+  if (!testimonials || testimonials.length === 0) return null;
+
+  const duration = containerWidth > 0 ? containerWidth / speed : 25;
 
   return (
-    <div className="overflow-hidden w-full mt-5">
+    <div className="overflow-hidden w-full py-4">
       <motion.div
         ref={containerRef}
-        className="flex whitespace-nowrap"
-        animate={{
-          x: direction === "left" ? [-containerWidth, 0] : [0, -containerWidth],
-        }}
+        className="flex w-max"
+        animate={
+          containerWidth > 0
+            ? {
+                x:
+                  direction === "left"
+                    ? [0, -containerWidth]
+                    : [-containerWidth, 0],
+              }
+            : undefined
+        }
         transition={{
           x: {
             repeat: Infinity,
@@ -47,31 +52,56 @@ export default function InfiniteScrollCards({
           },
         }}
       >
-        {[...news, ...news].map((item, idx) => (
-          <div
-            key={idx}
-            className="mr-4 sm:p-4 p-2 rounded-md border bg-white dark:bg-black"
-          >
-            <div className="flex items-center justify-between sm:gap-2 gap-1 sm:mb-2 mb-1">
-              <div className="flex items-center gap-2">
-                <div className="md:w-12 w-7 aspect-square rounded-full bg-primary flex items-center justify-center text-white font-bold sm:text-xl text-xs">
-                  M
+        {[...testimonials, ...testimonials].map((item, idx) => {
+          const initials = (item.name || "C")
+            .split(" ")
+            .map((w) => w[0]?.toUpperCase())
+            .slice(0, 2)
+            .join("");
+          const dateLabel = item.postedAt
+            ? new Date(item.postedAt).toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })
+            : "Verified Buyer";
+
+          return (
+            <div
+              key={`${item.id}-${idx}`}
+              className="mr-4 w-[280px] sm:w-[340px] shrink-0 p-4 rounded-2xl border border-primary/30 bg-varWhite shadow-sm flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-primary text-black flex items-center justify-center font-extrabold text-sm shrink-0">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">
+                      {item.name}
+                    </div>
+                    <div className="text-[11px] text-foreground/55">
+                      {dateLabel}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-col">
-                  <div className="sm:text-[16px] text-xs font-semibold">
-                    Abdukayumov M.
-                  </div>
-                  <div className="sm:text-sm text-[10px] text-gray-500">
-                    2025.09.08
-                  </div>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {Array.from({ length: Math.min(5, item.likes || 5) }).map(
+                    (_, sIdx) => (
+                      <Star
+                        key={sIdx}
+                        className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400"
+                      />
+                    )
+                  )}
                 </div>
               </div>
+              <p className="text-xs sm:text-sm text-foreground/80 leading-relaxed line-clamp-3">
+                &ldquo;{item.text}&rdquo;
+              </p>
             </div>
-            <p className="sm:text-[16px] text-xs sm:w-[300px] w-[150px] line-clamp-2 text-wrap">
-              {item.title}
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </motion.div>
     </div>
   );

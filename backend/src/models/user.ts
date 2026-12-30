@@ -1,5 +1,9 @@
 import prisma from "../db/prisma";
-import { activeSaleWhere, formatProductRecord } from "./product";
+import {
+  activeSaleWhere,
+  formatProductRecord,
+  recalculateProductStats,
+} from "./product";
 
 export async function ensureUserProfile(
   id: string,
@@ -94,11 +98,15 @@ export async function deleteFavourite(productId: number, userId: string) {
   });
 }
 
-export async function findMyCommentsWithProducts(userId: string) {
+export async function findMyReviewsWithProducts(userId: string) {
   const now = new Date();
-  const comments = await prisma.productComment.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
+  const reviews = await prisma.productReview.findMany({
+    where: {
+      userId,
+      review: { not: null },
+      NOT: { review: "" },
+    },
+    orderBy: { updatedAt: "desc" },
     include: {
       product: {
         include: {
@@ -116,38 +124,51 @@ export async function findMyCommentsWithProducts(userId: string) {
     },
   });
 
-  return comments.map((pc) => {
-    const formatted = formatProductRecord(pc.product, {
+  return reviews.map((pr) => {
+    const formatted = formatProductRecord(pr.product, {
       includeSaleDates: true,
-      isLiked: pc.product.favourites.length > 0,
+      isLiked: pr.product.favourites.length > 0,
     });
     return {
       ...formatted,
-      commentId: pc.id,
-      comment: pc.comment,
-      commentCreatedAt: pc.createdAt.toISOString(),
+      reviewId: pr.id,
+      reviewText: pr.review as string,
+      userRating: pr.rating,
+      reviewCreatedAt: pr.createdAt.toISOString(),
+      reviewUpdatedAt: pr.updatedAt.toISOString(),
     };
   });
 }
 
-export async function updateComment(
-  commentId: number,
+export async function updateReview(
+  reviewId: number,
   userId: string,
-  comment: string
+  review: string,
+  rating?: number
 ) {
-  const res = await prisma.productComment.updateMany({
+  const existing = await prisma.productReview.findFirst({
     where: {
-      id: commentId,
+      id: reviewId,
       userId,
     },
-    data: {
-      comment,
-    },
+    select: { id: true, productId: true },
   });
 
-  if (res.count === 0) {
-    throw new Error("comment not found");
+  if (!existing) {
+    throw new Error("review not found");
   }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.productReview.update({
+      where: { id: existing.id },
+      data: {
+        review,
+        ...(rating !== undefined ? { rating } : {}),
+      },
+    });
+
+    await recalculateProductStats(tx, existing.productId);
+  });
 }
 
 export async function deleteOnCartProduct(id: number, userId: string) {
@@ -175,4 +196,41 @@ export async function SendMessage(message: string, userId: string) {
       message,
     },
   });
+}
+
+export async function findUserOrders(userId: string) {
+  const now = new Date();
+  const orders = await prisma.order.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      orderDetail: true,
+      product: {
+        include: {
+          sales: {
+            where: activeSaleWhere(now),
+            orderBy: { discountValue: "desc" },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+
+  return orders.map((o) => ({
+    id: o.id,
+    size: o.size,
+    color: o.color,
+    quantity: o.quantity,
+    created_at: o.createdAt.toISOString(),
+    product: formatProductRecord(o.product, { includeSaleDates: true }),
+    orderDetail: o.orderDetail
+      ? {
+          name: o.orderDetail.name,
+          phoneNumber: o.orderDetail.phoneNumber,
+          address: o.orderDetail.address,
+          paymentMethod: o.orderDetail.paymentMethod,
+        }
+      : null,
+  }));
 }

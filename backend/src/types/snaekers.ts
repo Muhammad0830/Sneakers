@@ -1,3 +1,14 @@
+export interface ProductReviewItem {
+  id: number;
+  userId: string;
+  authorName: string;
+  review: string;
+  rating: number;
+  created_at: string;
+  updated_at: string;
+  isOwn: boolean;
+}
+
 export interface Product {
   id: number;
   title: string;
@@ -7,7 +18,7 @@ export interface Product {
   size: string[];
   price: string;
   rating: string;
-  reviews: string[];
+  reviewsCount: number;
   gender: string | null;
   variants: string[];
   keyFeatures: string[];

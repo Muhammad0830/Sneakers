@@ -1,17 +1,53 @@
 "use client";
 import { PhoneInput } from "@/components/PhoneInput";
-import { Button } from "@/components/ui/Button";
+import Breadcrumb from "@/components/ui/Breadcrumb";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/context/AuthContext";
 import { useCheckoutContext } from "@/context/CheckoutContext";
 import { useCustomToast } from "@/context/CustomToastContext";
 import { useApiMutation } from "@/hooks/useApiMutation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { calcPrice, cn } from "@/lib/utils";
 import { InCartProducts } from "@/types/types";
+import { formatColorLabel } from "@/utils/colorPalette";
+import {
+  ArrowLeft,
+  Check,
+  CreditCard,
+  MapPin,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
+
+const PAYMENT_METHODS: Array<{
+  id: "visa" | "mastercard" | "paypal";
+  label: string;
+  badge: string;
+  desc: string;
+}> = [
+  {
+    id: "visa",
+    label: "Visa",
+    badge: "VISA",
+    desc: "Fast encrypted Visa checkout",
+  },
+  {
+    id: "mastercard",
+    label: "Mastercard",
+    badge: "MC",
+    desc: "Mastercard Identity Check",
+  },
+  {
+    id: "paypal",
+    label: "PayPal",
+    badge: "PAYPAL",
+    desc: "Pay safely with PayPal balance",
+  },
+];
 
 const Page = () => {
   const [name, setName] = useState("");
@@ -29,18 +65,28 @@ const Page = () => {
   const t = useTranslations("Checkout");
 
   useEffect(() => {
-    if (user?.user?.name) setName(user.user.name);
+    if (user?.user?.name && !name) {
+      setName(user.user.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   useEffect(() => {
     if (cartItems.length <= 0) {
       const localStorageCartItems = localStorage.getItem("cartItems") || "[]";
-      const localStorageCartItemsParsed = JSON.parse(localStorageCartItems);
-      setCartItems(localStorageCartItemsParsed);
+      try {
+        const parsed = JSON.parse(localStorageCartItems);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCartItems(parsed);
+        }
+      } catch {
+        // ignore malformed cache
+      }
     }
-  }, []); // eslint-disable-line
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const { mutate: placeOrder } = useApiMutation<
+  const { mutate: placeOrder, isPending } = useApiMutation<
     { message: string },
     {
       name: string;
@@ -53,17 +99,18 @@ const Page = () => {
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isFormIncomplete) return;
+
     placeOrder(
       {
-        name,
-        phoneNumber,
-        address,
+        name: name.trim(),
+        phoneNumber: phoneNumber.trim(),
+        address: address.trim(),
         selectedMethod,
         cartItems,
       },
       {
         onSuccess: () => {
-          router.push("/cart");
           setName("");
           setPhoneNumber("");
           setAddress("");
@@ -75,10 +122,11 @@ const Page = () => {
             toastT("Successfull"),
             toastT("Your order is placed")
           );
+          router.push("/ordering");
         },
-        onError: (data) => {
+        onError: (err) => {
           showToast("error", toastT("Error"), toastT("Internal server error"));
-          console.error("placing order error", data.message);
+          console.error("placing order error", err.message);
         },
       }
     );
@@ -101,238 +149,260 @@ const Page = () => {
     .reduce((acc, curr) => acc + curr.quantity * curr.price, 0)
     .toFixed(2);
 
-  const checkAllFields = () => {
-    return (
-      cartItems.length === 0 ||
-      !name ||
-      !phoneNumber ||
-      !address ||
-      !selectedMethod
-    );
-  };
+  const isFormIncomplete =
+    cartItems.length === 0 ||
+    !name.trim() ||
+    !phoneNumber.trim() ||
+    !address.trim() ||
+    !selectedMethod;
 
   return (
-    <div className="lg:px-[60px] md:px-10 sm:px-[30px] px-5 mb-4">
-      <form
-        onSubmit={handleSubmit}
-        id="myForm"
-        className="flex flex-col gap-y-4 mb-4"
-      >
-        <div>
-          {cartItems?.length > 0 ? (
-            <>
-              <h1 className="lg:text-3xl md:text-2xl text-xl font-bold mt-4 mb-2">
-                {t("My Orders")}
-              </h1>
-              <div className="sm:flex grid grid-cols-3 max-[440px]:grid-cols-2 gap-2 flex-wrap">
-                {cartItems.map((cart, index) => {
+    <div className="lg:px-[60px] md:px-10 sm:px-[30px] px-5 pt-4 pb-16 min-h-[calc(100vh-76px)]">
+      <div className="flex items-center justify-between gap-2 mb-6">
+        <Breadcrumb
+          items={[{ label: "Cart", href: "/cart" }, { label: "Checkout" }]}
+        />
+        <Link
+          href="/cart"
+          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-primary hover:underline"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Cart</span>
+        </Link>
+      </div>
+
+      {cartItems.length === 0 ? (
+        <div className="max-w-lg mx-auto my-10 p-8 rounded-3xl border border-primary/30 bg-varWhite shadow-lg flex flex-col items-center text-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-primary/15 border border-primary/35 flex items-center justify-center">
+            <ShoppingBag className="w-8 h-8 text-primary" />
+          </div>
+          <h1 className="text-2xl font-extrabold">{t("No Products Chosen")}</h1>
+          <p className="text-sm text-foreground/65">
+            Select items in your shopping cart first to complete checkout.
+          </p>
+          <Link
+            href="/cart"
+            className="px-6 py-2.5 rounded-xl bg-primary text-black font-extrabold text-sm shadow-[0_0_14px_rgba(36,248,156,0.35)]"
+          >
+            Return to Cart
+          </Link>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          id="checkoutForm"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+        >
+          {/* Left Column: Shipping Info + Payment Method */}
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            {/* Shipping Section */}
+            <section className="rounded-2xl border border-foreground/10 bg-varWhite p-5 sm:p-6 shadow-xs flex flex-col gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/35 flex items-center justify-center">
+                  <MapPin className="w-5 h-5 text-primary" />
+                </div>
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold">
+                    {t("Shipping info")}
+                  </h2>
+                  <p className="text-xs text-foreground/60">
+                    Where should we deliver your sneakers?
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-foreground/70">
+                    {t("Name")}
+                  </label>
+                  <Input
+                    className="h-11 w-full text-sm rounded-xl border border-foreground/15 focus:border-primary bg-background/60"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t("Name")}
+                    required
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-foreground/70">
+                    {t("Phone Number")}
+                  </label>
+                  <PhoneInput
+                    value={phoneNumber}
+                    onChange={(value) => setPhoneNumber(value || "")}
+                    className="h-11 w-full rounded-xl border border-foreground/15 bg-background/60"
+                    placeholder={t("Phone Number")}
+                  />
+                </div>
+                <div className="sm:col-span-2 flex flex-col gap-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-foreground/70">
+                    {t("Address")}
+                  </label>
+                  <Input
+                    className="h-11 w-full text-sm rounded-xl border border-foreground/15 focus:border-primary bg-background/60"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Street address, apartment, city, postal code"
+                    required
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Payment Method Section */}
+            <section className="rounded-2xl border border-foreground/10 bg-varWhite p-5 sm:p-6 shadow-xs flex flex-col gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/35 flex items-center justify-center">
+                  <CreditCard className="w-5 h-5 text-primary" />
+                </div>
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold">
+                    {t("Payment Method")}
+                  </h2>
+                  <p className="text-xs text-foreground/60">
+                    No raw card numbers or CVV codes are ever stored on our
+                    servers.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {PAYMENT_METHODS.map((pm) => {
+                  const active = selectedMethod === pm.id;
                   return (
-                    <div
-                      key={index}
-                      className="p-2 sm:min-w-[180px] min-w-[120px] flex flex-col gap-2 rounded-sm border border-primary bg-white dark:bg-black relative overflow-hidden"
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setSelectedMethod(pm.id)}
+                      className={cn(
+                        "p-4 rounded-xl border-2 text-left flex flex-col justify-between gap-3 transition-all cursor-pointer",
+                        active
+                          ? "border-primary bg-primary/12 shadow-[0_0_14px_rgba(36,248,156,0.2)]"
+                          : "border-foreground/15 bg-background/40 hover:border-primary/50"
+                      )}
                     >
-                      <div className="flex items-center gap-2 justify-between">
-                        <div className="lg:text-xl md:text-lg text-base lg:font-bold font-semibold">
-                          {cart.product.title}
-                        </div>
-                        <div className="rounded-full font-bold bg-primary text-white md:h-7 h-5 md:text-base text-sm flex justify-center items-center aspect-square">
-                          {cart.quantity}
+                      <div className="flex items-center justify-between">
+                        <span className="px-2 py-0.5 rounded bg-orange-500 text-white text-[10px] font-extrabold">
+                          {pm.badge}
+                        </span>
+                        <span
+                          className={cn(
+                            "w-5 h-5 rounded-full border flex items-center justify-center",
+                            active
+                              ? "border-primary bg-primary text-black"
+                              : "border-foreground/30"
+                          )}
+                        >
+                          {active && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                      </div>
+                      <div>
+                        <div className="font-bold text-sm">{pm.label}</div>
+                        <div className="text-[11px] text-foreground/60">
+                          {pm.desc}
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="sm:w-16 sm:h-16 w-12 h-12 rounded-sm border border-primary relative overflow-hidden">
-                          <Image
-                            className="w-full h-full object-cover"
-                            src={"/sneakers.png"}
-                            alt={cart.product.title}
-                            fill
-                          />
-                        </div>
-                        <div className="flex flex-col items-end lg:text-2xl md:text-xl sm:text-lg text-base font-bold">
-                          {cart.product.discount_type ? (
-                            <span className="text-sm/4 text-gray-500">
-                              {cart.product.price}$
-                            </span>
-                          ) : null}
-                          <span>
-                            {calcPrice(
-                              Number(cart.product.price),
-                              Number(cart.product.discount_value),
-                              cart.product.discount_type
-                            )}
-                            $
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex justify-between items-center sm:gap-2 gap-0.5 pt-1 border-0 border-t-1 border-primary">
-                        <div className="font-semibold md:text-xl text-sm">
-                          {t("SubTotal")}
-                        </div>
-                        <div className="font-bold md:text-xl text-sm">
-                          {(
-                            calcPrice(
-                              Number(cart.product.price),
-                              Number(cart.product.discount_value),
-                              cart.product.discount_type
-                            ) * cart.quantity
-                          ).toFixed(2)}
-                          $
-                        </div>
-                      </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
-              <div className="flex gap-2">
-                <div className="lg:text-2xl sm:text-xl text-base font-bold mt-2 px-2 py-1 rounded-sm bg-white dark:bg-black border border-primary">
-                  <span>{t("Total")}: </span>
-                  <span>{totalPrice}$</span>
+            </section>
+          </div>
+
+          {/* Right Column: Order Review & Prominent Total */}
+          <aside className="lg:col-span-5 lg:sticky lg:top-24 rounded-2xl border-2 border-primary/50 bg-varWhite p-5 sm:p-6 shadow-xl flex flex-col gap-4">
+            <h2 className="text-xl font-extrabold border-b border-foreground/10 pb-3">
+              {t("My Orders")} ({totalNumberProducts})
+            </h2>
+
+            <div className="flex flex-col gap-3 max-h-72 overflow-y-auto pr-1">
+              {cartItems.map((cart) => {
+                const unitPrice = calcPrice(
+                  Number(cart.product.price),
+                  Number(cart.product.discount_value),
+                  cart.product.discount_type
+                );
+                return (
+                  <div
+                    key={cart.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-foreground/10 bg-background/50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-lg border border-primary/30 bg-varWhite relative shrink-0 overflow-hidden">
+                        <Image
+                          src="/sneakers.png"
+                          alt={cart.product.title}
+                          fill
+                          className="object-contain p-1"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">
+                          {cart.product.title}
+                        </div>
+                        <div className="text-xs text-foreground/65">
+                          Size {cart.size} · {formatColorLabel(cart.color)} ·
+                          Qty {cart.quantity}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-black text-base tabular-nums">
+                        ${(unitPrice * cart.quantity).toFixed(2)}
+                      </div>
+                      <div className="text-[11px] text-foreground/55 tabular-nums">
+                        ${unitPrice.toFixed(2)} ea
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between text-sm text-foreground/75 pt-2 border-t border-foreground/10">
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-primary" />
+                Express Delivery
+              </span>
+              <span className="font-bold text-primary">FREE</span>
+            </div>
+
+            <div className="rounded-xl border border-primary/50 bg-gradient-to-r from-primary/20 via-primary/10 to-primary/20 p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-foreground/65">
+                  {t("Total")} Due
                 </div>
-                <div className="lg:text-2xl sm:text-xl text-base font-bold mt-2 px-2 py-1 rounded-sm bg-white dark:bg-black border border-primary">
-                  <span>{t("Products")}: </span>
-                  <span>{totalNumberProducts}</span>
+                <div className="text-[11px] text-foreground/55">
+                  {totalNumberProducts} items
                 </div>
               </div>
-            </>
-          ) : (
-            <div className="mt-4 min-h-[200px] w-full border rounded-sm border-primary bg-white dark:bg-black flex justify-center items-center">
-              <span className="sm:text-xl text-lg font-semibold">
-                {t("No Products Chosen")}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <h1 className="lg:text-3xl md:text-2xl text-xl font-bold">
-            {t("Shipping info")}
-          </h1>
-          <div className="flex md:flex-row flex-col gap-2 md:items-center mt-2">
-            <div className="flex gap-2 sm:flex-row flex-col">
-              <div className="lg:w-[300px] md:w-[200px] sm:w-1/2 w-full">
-                <div className="text-sm font-semibold">{t("Name")}</div>
-                <Input
-                  className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t("Name")}
-                />
-              </div>
-              <div className="lg:w-[250px] md:w-[210px] sm:w-1/2 w-full">
-                <div className="text-sm font-semibold">{t("Phone Number")}</div>
-                <PhoneInput
-                  value={phoneNumber}
-                  onChange={(value) => setPhoneNumber(value || "")}
-                  className="shadow-[0px_0px_0px_0px_var(--primary)] h-10 w-full rounded-sm border border-primary bg-white dark:bg-black"
-                  placeholder={t("Phone Number")}
-                />
+              <div className="text-3xl font-black text-foreground tabular-nums">
+                ${totalPrice}
               </div>
             </div>
-            <div className="md:flex-1 w-full">
-              <div className="text-sm font-semibold">{t("Address")}</div>
-              <Input
-                className="h-10 w-full text-base rounded-sm border border-primary bg-white dark:bg-black"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder={t("Address")}
-              />
+
+            <button
+              disabled={isFormIncomplete || isPending}
+              type="submit"
+              className={cn(
+                "w-full py-3.5 px-4 rounded-xl font-extrabold text-base transition-all",
+                isFormIncomplete || isPending
+                  ? "bg-foreground/15 text-foreground/40 cursor-not-allowed"
+                  : "bg-primary text-black shadow-[0_0_18px_rgba(36,248,156,0.45)] hover:brightness-105 cursor-pointer"
+              )}
+            >
+              {isPending ? "Placing Order..." : t("Place an Order")}
+            </button>
+
+            <div className="flex items-center justify-center gap-1.5 text-xs text-foreground/55">
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <span>Protected order · Instant confirmation</span>
             </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="lg:text-3xl md:text-2xl text-xl font-bold">
-            {t("Payment Method")}
-          </div>
-          <div className="flex sm:gap-2 gap-1 items-center">
-            <Button
-              type="button"
-              onClick={() => setSelectedMethod("visa")}
-              className={cn(
-                "rounded-sm min-[400px]:px-2 px-1 py-1 h-auto cursor-pointer min-[400px]:gap-2 gap-1 hover:bg-primary10 dark:hover:bg-primary20 bg-white dark:bg-black border border-primary text-primary font-bold",
-                selectedMethod === "visa"
-                  ? "bg-primary hover:bg-primary dark:hover:bg-primary dark:bg-primary text-white"
-                  : "bg-primary0"
-              )}
-            >
-              <div
-                className={cn(
-                  "w-4 h-4 rounded-full border",
-                  selectedMethod === "visa"
-                    ? "border-white bg-blue-500"
-                    : "border-primary bg-white"
-                )}
-              />
-              <span className="sm:inline-block hidden">Visa</span>
-              <span className="inline-block text-[10px] text-white rounded bg-orange-400 border border-orange-400 px-0.5">
-                VISA
-              </span>
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setSelectedMethod("mastercard")}
-              className={cn(
-                "rounded-sm min-[400px]:px-2 px-1 py-1 h-auto cursor-pointer min-[400px]:gap-2 gap-1 hover:bg-primary10 dark:hover:bg-primary20 bg-white dark:bg-black border border-primary text-primary font-bold",
-                selectedMethod === "mastercard"
-                  ? "bg-primary hover:bg-primary dark:hover:bg-primary dark:bg-primary text-white"
-                  : "bg-primary0"
-              )}
-            >
-              <div
-                className={cn(
-                  "w-4 h-4 rounded-full border",
-                  selectedMethod === "mastercard"
-                    ? "border-white bg-blue-500"
-                    : "border-primary bg-white"
-                )}
-              />
-              <span className="sm:inline-block hidden">MasterCARD</span>
-              <span className="inline-block text-[10px] text-white rounded bg-orange-400 border border-orange-400 px-0.5">
-                MasterCARD
-              </span>
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setSelectedMethod("paypal")}
-              className={cn(
-                "rounded-sm min-[400px]:px-2 px-1 py-1 h-auto cursor-pointer min-[400px]:gap-2 gap-1 hover:bg-primary10 dark:hover:bg-primary20 bg-white dark:bg-black border border-primary text-primary font-bold",
-                selectedMethod === "paypal"
-                  ? "bg-primary hover:bg-primary dark:hover:bg-primary dark:bg-primary text-white"
-                  : "bg-primary0"
-              )}
-            >
-              <div
-                className={cn(
-                  "w-4 h-4 rounded-full border",
-                  selectedMethod === "paypal"
-                    ? "border-white bg-blue-500"
-                    : "border-primary bg-white"
-                )}
-              />
-              <span className="sm:inline-block hidden">PayPal</span>
-              <span className="text-[10px] text-white inline-block rounded bg-orange-400 border border-orange-400 px-0.5">
-                PAYPAL
-              </span>
-            </Button>
-          </div>
-        </div>
-      </form>
-
-      <div>
-        <button
-          disabled={checkAllFields()}
-          type="submit"
-          form="myForm"
-          className={cn(
-            "sm:px-3 sm:py-1.5 px-2 py-1 sm:text-lg text-base font-semibold rounded-md border-primary bg-primary text-white shadow-[0px_0px_0px_0px_var(--color-primary)] border transition-all duration-200",
-            checkAllFields()
-              ? "opacity-50"
-              : "cursor-pointer hover:shadow-[0px_0px_5px_1px_var(--color-primary)] hover:border-white"
-          )}
-        >
-          {t("Place an Order")}
-        </button>
-      </div>
+          </aside>
+        </form>
+      )}
     </div>
   );
 };

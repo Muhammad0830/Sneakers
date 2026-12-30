@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useRef, useState } from "react";
 
 type ToastType = "success" | "error" | "warning" | "info" | "loading";
 
@@ -38,43 +38,84 @@ export const CustomToastProvider = ({
   children: React.ReactNode;
 }) => {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const recentKeysRef = useRef<Map<string, number>>(new Map());
+  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
 
-  const showToast = (type: ToastType, title: string, message?: string) => {
-    const id = crypto.randomUUID();
-
-    const newToast: Toast = {
-      id,
-      type,
-      title: title,
-      message: message || "",
-      visible: false,
-    };
-
-    setToasts((prev) => [...prev, newToast]);
-
-    setTimeout(() => {
-      setToasts((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, visible: true } : t))
-      );
-    }, 1);
-
-    // Only auto-remove non-loading toasts
-    if (type !== "loading") {
-      setTimeout(() => removeToast(id), 5000);
+  const removeToast = useCallback((id: string) => {
+    const existingTimer = timersRef.current.get(id);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      timersRef.current.delete(id);
     }
-  };
 
-  const removeToast = (id: string) => {
     setToasts((prev) =>
       prev.map((t) => (t.id === id ? { ...t, visible: false } : t))
     );
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 600);
-  };
+    }, 350);
+  }, []);
 
-  const showLoadingToast = (message: string) => {
+  const showToast = useCallback(
+    (type: ToastType, title: string, message?: string) => {
+      const normalizedTitle = (title || "").trim();
+      const normalizedMessage = (message || "").trim();
+      const dedupeKey = `${type}::${normalizedTitle}::${normalizedMessage}`;
+      const now = Date.now();
+      const lastShownAt = recentKeysRef.current.get(dedupeKey) ?? 0;
+
+      // Prevent identical toasts from firing twice within 1.5s
+      if (now - lastShownAt < 1500) {
+        return;
+      }
+      recentKeysRef.current.set(dedupeKey, now);
+
+      // Clean up old dedupe entries
+      for (const [k, ts] of recentKeysRef.current.entries()) {
+        if (now - ts > 5000) recentKeysRef.current.delete(k);
+      }
+
+      const id = crypto.randomUUID();
+      const newToast: Toast = {
+        id,
+        type,
+        title: normalizedTitle,
+        message: normalizedMessage,
+        visible: false,
+      };
+
+      setToasts((prev) => {
+        // Also prevent duplicate visible toast with the same type/title/message
+        const duplicate = prev.some(
+          (t) =>
+            t.visible &&
+            t.type === type &&
+            (t.title || "").trim() === normalizedTitle &&
+            t.message.trim() === normalizedMessage
+        );
+        if (duplicate) return prev;
+        // Keep max 4 toasts stacked cleanly
+        return [...prev.slice(-3), newToast];
+      });
+
+      setTimeout(() => {
+        setToasts((prev) =>
+          prev.map((t) => (t.id === id ? { ...t, visible: true } : t))
+        );
+      }, 10);
+
+      if (type !== "loading") {
+        const timer = setTimeout(() => removeToast(id), 4500);
+        timersRef.current.set(id, timer);
+      }
+    },
+    [removeToast]
+  );
+
+  const showLoadingToast = useCallback((message: string) => {
     setToasts((prev) => {
       const alreadyExists = prev.some((t) => t.type === "loading");
       if (alreadyExists) return prev;
@@ -90,23 +131,21 @@ export const CustomToastProvider = ({
     });
 
     setTimeout(() => {
-      setToasts((prev) => {
-        return prev.map((t) =>
-          t.type === "loading" ? { ...t, visible: true } : t
-        );
-      });
-    }, 301);
-  };
+      setToasts((prev) =>
+        prev.map((t) => (t.type === "loading" ? { ...t, visible: true } : t))
+      );
+    }, 250);
+  }, []);
 
-  const hideLoadingToast = () => {
+  const hideLoadingToast = useCallback(() => {
     setToasts((prev) =>
       prev.map((t) => (t.type === "loading" ? { ...t, visible: false } : t))
     );
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.type !== "loading"));
-    }, 600);
-  };
+    }, 350);
+  }, []);
 
   return (
     <CustomToastContext.Provider

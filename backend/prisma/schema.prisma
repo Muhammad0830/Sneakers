@@ -17,8 +17,7 @@ model User {
 
   favourites        FavouriteProduct[]
   cartItems         InCartProduct[]
-  ratings           RatedProduct[]
-  comments          ProductComment[]
+  reviews           ProductReview[]
   orders            Order[]
   submittedMessages SubmittedMessage[]
 
@@ -34,7 +33,6 @@ model Product {
   size         String[] @default([])
   price        Decimal  @db.Decimal(10, 2)
   rating       Decimal  @default(0) @db.Decimal(3, 2)
-  reviews      String[] @default([])
   reviewsCount Int      @default(0) @map("reviews_count")
   gender       String?
   variants     String[] @default([])
@@ -45,8 +43,7 @@ model Product {
   sales      OnSale[]
   favourites FavouriteProduct[]
   cartItems  InCartProduct[]
-  ratings    RatedProduct[]
-  comments   ProductComment[]
+  reviews    ProductReview[]
   orders     Order[]
 
   @@index([gender])
@@ -129,11 +126,12 @@ model InCartProduct {
   @@map("in_cart_products")
 }
 
-model RatedProduct {
+model ProductReview {
   id        Int      @id @default(autoincrement())
   userId    String   @map("user_id") @db.Uuid
   productId Int      @map("product_id")
   rating    Int
+  review    String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -143,23 +141,7 @@ model RatedProduct {
   @@unique([userId, productId])
   @@index([userId])
   @@index([productId])
-  @@map("rated_products")
-}
-
-model ProductComment {
-  id        Int      @id @default(autoincrement())
-  userId    String   @map("user_id") @db.Uuid
-  productId Int      @map("product_id")
-  comment   String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([productId])
-  @@map("product_comments")
+  @@map("product_reviews")
 }
 
 model Order {

@@ -45,6 +45,25 @@ export type inCartProducts = {
   quantity: number;
 };
 
+export interface ProductReviewItem {
+  id: number;
+  userId: string;
+  authorName: string;
+  review: string;
+  rating: number;
+  created_at: string;
+  updated_at?: string;
+  isOwn: boolean;
+}
+
+export interface UserProductReview {
+  id: number;
+  rating: number;
+  review: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface Product {
   id: number;
   title: string;
@@ -54,7 +73,9 @@ export interface Product {
   size: string[];
   color: string[];
   rating: string;
-  reviews: string[];
+  reviewsCount?: number;
+  reviews?: ProductReviewItem[];
+  userReview?: UserProductReview | null;
   gender?: string;
   variants: string[];
   keyFeatures: string[];
@@ -66,8 +87,7 @@ export interface Product {
   sale_from?: string;
   is_liked?: boolean;
   inCartProducts?: inCartProducts[];
-  ratedByUser?: number;
-  comments?: { comment: string; id: number }[];
+  ratedByUser?: number | null;
 }
 
 export interface ProductsDataProps {
@@ -87,10 +107,12 @@ export type User = {
   };
 };
 
-export interface MyComments {
+export interface MyReview {
   id: number;
-  comment: string;
+  review: string;
+  rating: number;
   created_at: string;
+  updated_at?: string;
   product: Product;
 }
 
@@ -123,8 +145,31 @@ export type ProductIdClientRateProps = {
   rating: number;
 };
 
-export type ProductIdClientCommentProps = {
+export type ProductIdClientReviewProps = {
   id: number;
-  userId: string;
-  comment: string;
+  review: string;
+  rating: number;
 };
+
+export interface ProductFiltersMetadata {
+  colors: string[];
+  sizes: string[];
+  genders: string[];
+  minPrice: number;
+  maxPrice: number;
+}
+
+export interface UserOrder {
+  id: number;
+  size: string;
+  color: string;
+  quantity: number;
+  created_at: string;
+  product: Product;
+  orderDetail: {
+    name: string;
+    phoneNumber: string;
+    address: string;
+    paymentMethod: string;
+  } | null;
+}

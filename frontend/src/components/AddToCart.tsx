@@ -181,7 +181,7 @@ const AddToCart = ({
           } else warnAboutSignIn();
         }}
         disabled={showPlusMinusButtons}
-        className="relative rounded-sm px-2 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px01px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+        className="relative rounded-sm px-2 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
       >
         <span
           className={cn(

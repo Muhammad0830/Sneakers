@@ -1,6 +1,7 @@
 "use client";
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -10,141 +11,155 @@ import gsap from "gsap";
 import { useTheme } from "next-themes";
 import Dots from "@/components/Dots";
 
-interface TrendingProduct {
-  id: number;
-  name: string;
-  size: string;
-}
-
-const products: TrendingProduct[] = [
-  { id: 0, name: "sneakersRed", size: "32" },
-  { id: 1, name: "sneakersBlue", size: "33" },
-  { id: 2, name: "sneakersYellow", size: "34" },
-  { id: 3, name: "sneakersGreen", size: "35" },
-  { id: 4, name: "sneakersPink", size: "36" },
-];
-
-type handleFunctions = {
+export type SVGPathHandle = {
   moveToIndex: (index: number) => void;
 };
 
 type SVGpathComponentProps = {
   setIsAnimating: React.Dispatch<React.SetStateAction<boolean>>;
   initialIndex: number;
+  totalItems?: number;
+  onSelectDot?: (index: number) => void;
 };
 
-const SVGpathComponent = forwardRef<handleFunctions, SVGpathComponentProps>(
-  ({ setIsAnimating, initialIndex }, ref) => {
-    //   const [isAnimating, setIsAnimating] = useState(false);
-    const { theme } = useTheme();
+const SVGpathComponent = forwardRef<SVGPathHandle, SVGpathComponentProps>(
+  ({ setIsAnimating, initialIndex, totalItems = 5, onSelectDot }, ref) => {
+    const { resolvedTheme } = useTheme();
+    const isDark = resolvedTheme === "dark";
+    const count = Math.max(2, totalItems);
+
     const [dotPositions, setDotPositions] = useState<
       { x: number; y: number }[]
     >([]);
+    const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
-    const [currentIndex, setCurrentIndex] = useState(0);
     const pathRef = useRef<SVGPathElement>(null);
-    const dotsGroupRef = useRef<SVGGElement>(null);
     const selectedCircleRef = useRef<SVGCircleElement>(null);
+    const pulseCircleRef = useRef<SVGCircleElement>(null);
+    const tweenRef = useRef<gsap.core.Tween | null>(null);
 
-    const updatePath = () => {
-      const totalDots = products.length;
+    // Normalized arc-length progress in [0, 1].
+    // Because the path is rotated 270deg, progress=1 is top (index 0) and progress=0 is bottom (index count-1).
+    const indexToProgress = useCallback(
+      (idx: number) => {
+        const clamped = Math.max(0, Math.min(count - 1, idx));
+        return 1 - clamped / Math.max(1, count - 1);
+      },
+      [count]
+    );
 
+    const progressRef = useRef<{ value: number }>({
+      value: indexToProgress(initialIndex),
+    });
+
+    const buildPathD = useCallback(() => {
       const maxPathLength = 400;
-      const minPathLength = 200;
-      const pathLength =
-        minPathLength + ((totalDots - 2) / 3) * (maxPathLength - minPathLength);
+      const minPathLength = 220;
+      const ratio = Math.min(1, Math.max(0, (count - 2) / 3));
+      const pathLength = minPathLength + ratio * (maxPathLength - minPathLength);
+      const curveDepth = 85;
 
-      const maxCurveDepth = 0;
-      const minCurveDepth = 80;
-      const curveDepth =
-        maxCurveDepth - ((totalDots - 2) / 3) * (maxCurveDepth - minCurveDepth);
-
-      const startX = 50,
-        startY = 250;
-      const endX = 50 + pathLength,
-        endY = 250;
+      const startX = (500 - pathLength) / 2;
+      const startY = 250;
+      const endX = startX + pathLength;
+      const endY = 250;
       const controlX = (startX + endX) / 2;
       const controlY = startY - curveDepth;
 
-      if (pathRef.current) {
-        pathRef.current.setAttribute(
-          "d",
-          `M ${startX} ${startY} Q ${controlX} ${controlY}, ${endX} ${endY}`
-        );
-      }
+      return `M ${startX} ${startY} Q ${controlX} ${controlY}, ${endX} ${endY}`;
+    }, [count]);
 
-      return pathRef.current?.getTotalLength() || 0;
-    };
+    const placeCircleAtProgress = useCallback((progress: number) => {
+      const pathEl = pathRef.current;
+      if (!pathEl) return;
+      const totalLen = pathEl.getTotalLength();
+      if (!totalLen) return;
 
-    const updateDots = () => {
-      const fullPathLength = updatePath();
-      const positions = products
-        .map((_, i) => {
-          if (!pathRef.current) return { x: 0, y: 0 };
-          return pathRef.current.getPointAtLength(
-            fullPathLength * (i / (products.length - 1))
-          );
-        })
-        .reverse();
-
-      setDotPositions(positions);
-
-      if (dotsGroupRef.current) {
-        dotsGroupRef.current.innerHTML = ""; // clear existing dots
-
-        if (selectedCircleRef.current) {
-          gsap.set(selectedCircleRef.current, {
-            x: positions[initialIndex].x,
-            y: positions[initialIndex].y,
-          });
-        }
-      }
-    };
-
-    const moveToIndex = (index: number) => {
-      if (index < 0 || index >= products.length || index === currentIndex)
-        return;
-
-      const fullPathLength = updatePath();
-      const positions = products
-        .map((_, i) => {
-          if (!pathRef.current) return { x: 0, y: 0 };
-          return pathRef.current.getPointAtLength(
-            fullPathLength * (i / (products.length - 1))
-          );
-        })
-        .reverse();
+      const clamped = Math.max(0, Math.min(1, progress));
+      const pt = pathEl.getPointAtLength(clamped * totalLen);
 
       if (selectedCircleRef.current) {
+        selectedCircleRef.current.setAttribute("cx", String(pt.x));
+        selectedCircleRef.current.setAttribute("cy", String(pt.y));
+      }
+      if (pulseCircleRef.current) {
+        pulseCircleRef.current.setAttribute("cx", String(pt.x));
+        pulseCircleRef.current.setAttribute("cy", String(pt.y));
+      }
+    }, []);
+
+    const syncGeometry = useCallback(
+      (snapIndex: number) => {
+        const pathEl = pathRef.current;
+        if (!pathEl) return;
+
+        pathEl.setAttribute("d", buildPathD());
+        const totalLen = pathEl.getTotalLength();
+        if (!totalLen) return;
+
+        const nextPositions = Array.from({ length: count }, (_, idx) => {
+          const p = indexToProgress(idx);
+          const pt = pathEl.getPointAtLength(p * totalLen);
+          return { x: pt.x, y: pt.y };
+        });
+
+        setDotPositions(nextPositions);
+        const targetProgress = indexToProgress(snapIndex);
+        progressRef.current.value = targetProgress;
+        placeCircleAtProgress(targetProgress);
+      },
+      [buildPathD, count, indexToProgress, placeCircleAtProgress]
+    );
+
+    const moveToIndex = useCallback(
+      (index: number) => {
+        if (index < 0 || index >= count || index === currentIndex) return;
+
+        const targetProgress = indexToProgress(index);
+        setCurrentIndex(index);
         setIsAnimating(true);
 
-        gsap.to(selectedCircleRef.current, {
-          x: positions[index].x,
-          y: positions[index].y,
-          duration: 0.7,
-          ease: "power1.inOut",
+        tweenRef.current?.kill();
+        tweenRef.current = gsap.to(progressRef.current, {
+          value: targetProgress,
+          duration: 0.68,
+          ease: "power2.inOut",
+          onUpdate: () => {
+            placeCircleAtProgress(progressRef.current.value);
+          },
           onComplete: () => {
+            placeCircleAtProgress(targetProgress);
             setIsAnimating(false);
           },
         });
-      }
+      },
+      [count, currentIndex, indexToProgress, placeCircleAtProgress, setIsAnimating]
+    );
 
-      setCurrentIndex(index);
-    };
-
-    useImperativeHandle(ref, () => ({
-      moveToIndex,
-    }));
+    useImperativeHandle(
+      ref,
+      () => ({
+        moveToIndex,
+      }),
+      [moveToIndex]
+    );
 
     useEffect(() => {
-      updateDots();
+      syncGeometry(currentIndex);
+      return () => {
+        tweenRef.current?.kill();
+      };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [count]);
 
     return (
-      <div className="w-full">
-        <div className="absolute w-[150%] mx-auto my-0 top-[50%] -translate-y-[50%] left-[50%] -translate-x-[50%]">
-          <svg viewBox="0 0 500 500">
+      <div className="w-full h-full flex items-center justify-center relative select-none">
+        <div className="w-full max-w-[460px] aspect-square flex items-center justify-center">
+          <svg
+            viewBox="0 0 500 500"
+            className="w-full h-full overflow-visible"
+            aria-hidden="true"
+          >
             <defs>
               <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
                 <feGaussianBlur stdDeviation="4" result="coloredBlur" />
@@ -153,23 +168,65 @@ const SVGpathComponent = forwardRef<handleFunctions, SVGpathComponentProps>(
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
+              <linearGradient id="arcGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop
+                  offset="0%"
+                  stopColor={isDark ? "#ffffff" : "#111111"}
+                  stopOpacity="0.15"
+                />
+                <stop offset="50%" stopColor="#24f89c" stopOpacity="0.95" />
+                <stop
+                  offset="100%"
+                  stopColor={isDark ? "#ffffff" : "#111111"}
+                  stopOpacity="0.15"
+                />
+              </linearGradient>
             </defs>
 
-            <g transform="rotate(270, 250, 250)" filter="url(#glow)">
+            <g transform="rotate(270, 250, 250)">
+              {/* Subtle dashed background guide arc */}
               <path
-                ref={pathRef}
-                stroke={`${theme === "light" ? "black" : "white"}`}
-                strokeWidth="3"
+                d={buildPathD()}
+                stroke={isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)"}
+                strokeWidth="8"
+                strokeLinecap="round"
                 fill="none"
               />
-              <g ref={dotsGroupRef}>
-                <Dots products={products} positions={dotPositions} />
-              </g>
+              {/* Main glowing curved track */}
+              <path
+                ref={pathRef}
+                stroke="url(#arcGradient)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                fill="none"
+                filter="url(#glow)"
+              />
+
+              <Dots
+                count={count}
+                positions={dotPositions}
+                activeIndex={currentIndex}
+                onSelect={onSelectDot}
+              />
+
+              {/* Outer glowing halo ring locked strictly onto the curve */}
+              <circle
+                ref={pulseCircleRef}
+                r="14"
+                fill="rgba(36, 248, 156, 0.22)"
+                stroke="#24f89c"
+                strokeWidth="1.5"
+                style={{ pointerEvents: "none" }}
+              />
+              {/* Active indicator orb locked strictly onto the curve */}
               <circle
                 filter="url(#glow)"
                 ref={selectedCircleRef}
-                r="8"
-                fill={`${theme === "light" ? "black" : "white"}`}
+                r="7.5"
+                fill="#24f89c"
+                stroke={isDark ? "#000000" : "#ffffff"}
+                strokeWidth="2"
+                style={{ pointerEvents: "none" }}
               />
             </g>
           </svg>

@@ -11,10 +11,10 @@ import {
   ProductIdClientLikeProps,
   ProductIdClientMutateProps,
   ProductIdClientRateProps,
-  ProductIdClientCommentProps,
+  ProductIdClientReviewProps,
 } from "@/types/types";
 import { DialogTitle } from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowRight, Heart, Star } from "lucide-react";
+import { ArrowLeft, ArrowRight, Heart, Star, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import Image from "next/image";
@@ -24,7 +24,8 @@ import { useApiMutation } from "@/hooks/useApiMutation";
 import { useAuth } from "@/context/AuthContext";
 import AddToCart from "@/components/AddToCart";
 import RateDropdown from "@/components/RateDropdown";
-import ProductComment from "@/components/ProductComment";
+import ProductReviewModal from "@/components/ProductReviewModal";
+import Breadcrumb from "@/components/ui/Breadcrumb";
 
 const ProductIdClient = () => {
   const params = useParams();
@@ -40,17 +41,14 @@ const ProductIdClient = () => {
   const [addedToCart, setAddedToCart] = useState(0);
   const [inCartProducts, setInCartProducts] = useState<inCartProducts[]>([]);
   const [rating, setRating] = useState(1);
-  const [comments, setComments] = useState<{ comment: string; id: number }[]>(
-    []
-  );
-  const [commentSubmitted, setCommentSubmitted] = useState(false);
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
   const { user } = useAuth();
 
   const t = useTranslations("Product");
   const toastT = useTranslations("Toast");
 
-  const { showLoadingToast, hideLoadingToast, showToast } = useCustomToast();
+  const { showToast } = useCustomToast();
 
   const warnAboutSignIn = () => {
     showToast(
@@ -65,12 +63,12 @@ const ProductIdClient = () => {
     { key: ["Product", String(id)] }
   );
 
-  const { mutate: likeProduct } = useApiMutation<
+  const { mutate: likeProduct, isPending: isLiking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/like", "post");
 
-  const { mutate: unlikeProduct } = useApiMutation<
+  const { mutate: unlikeProduct, isPending: isUnliking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/unlike", "post");
@@ -80,20 +78,23 @@ const ProductIdClient = () => {
     ProductIdClientMutateProps
   >("/sneakers/product/addtocart", "post");
 
-  const { mutate: rateProduct } = useApiMutation<
+  const { mutate: rateProduct, isPending: isRatePending } = useApiMutation<
     ResponseProps,
     ProductIdClientRateProps
   >("/sneakers/product/rate", "post");
 
-  const { mutate: commentProduct } = useApiMutation<
+  const { mutate: saveReview, isPending: isSavingReview } = useApiMutation<
     ResponseProps,
-    ProductIdClientCommentProps
-  >("/sneakers/product/comment", "post");
+    ProductIdClientReviewProps
+  >("/sneakers/product/review", "post");
 
-  const { mutate: deleteComment } = useApiMutation<
+  const { mutate: deleteReview, isPending: isDeletingReview } = useApiMutation<
     ResponseProps,
     { id: number }
-  >(({ id }) => `/sneakers/product/comment/${id}`, "delete");
+  >(({ id }) => `/sneakers/product/review/${id}`, "delete");
+
+  const isLikePending = isLiking || isUnliking;
+  const isReviewPending = isSavingReview || isDeletingReview;
 
   useEffect(() => {
     setWidth(window.innerWidth);
@@ -122,197 +123,330 @@ const ProductIdClient = () => {
         setRating(1);
         setRated(false);
       }
-      if (data.comments) setComments(data.comments);
     } else {
       setProduct(undefined);
     }
   }, [data]);
 
-  useEffect(() => {
-    if (isLoading) showLoadingToast("Loading the data");
-    else setTimeout(() => hideLoadingToast(), 1000);
-  }, [isLoading]); // eslint-disable-line
-
   const handleAddToCart = (newAddedToCart: number) => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+
+    const prevCart = inCartProducts;
     const hasSelected = inCartProducts.some(
       (p) => p.size === selectedSize && p.color === selectedColor
     );
 
-    if (newAddedToCart === 0) {
+    // Optimistic cart update
+    if (newAddedToCart <= 0) {
       setInCartProducts((prev) =>
         prev.filter((p) => p.size !== selectedSize || p.color !== selectedColor)
       );
+    } else if (hasSelected) {
+      setInCartProducts((prev) =>
+        prev.map((p) =>
+          p.size === selectedSize && p.color === selectedColor
+            ? { ...p, quantity: newAddedToCart }
+            : p
+        )
+      );
     } else {
-      if (hasSelected) {
-        setInCartProducts((prev) =>
-          prev.map((p) =>
-            p.size === selectedSize && p.color === selectedColor
-              ? { ...p, quantity: newAddedToCart }
-              : p
-          )
-        );
-      } else {
-        setInCartProducts((prev) => [
-          ...prev,
-          { size: selectedSize, color: selectedColor, quantity: newAddedToCart },
-        ]);
-      }
+      setInCartProducts((prev) => [
+        ...prev,
+        { size: selectedSize, color: selectedColor, quantity: newAddedToCart },
+      ]);
     }
 
-    if (user?.user?.id) {
-      addToCart(
-        {
-          id: Number(id),
-          quantity: newAddedToCart,
-          size: selectedSize || product?.size[0] || "",
-          color: selectedColor || product?.color[0] || "",
+    addToCart(
+      {
+        id: Number(id),
+        quantity: newAddedToCart,
+        size: selectedSize || product?.size[0] || "",
+        color: selectedColor || product?.color[0] || "",
+      },
+      {
+        onError: (data) => {
+          setInCartProducts(prevCart);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("adding to cart error", data.message);
         },
-        {
-          onError: (data) => {
-            showToast(
-              "error",
-              toastT("Error"),
-              toastT("Internal server error")
-            );
-            console.error("adding to cart error", data.message);
-          },
-        }
-      );
-    }
+      }
+    );
   };
 
   const handleLikeAction = () => {
-    if (user?.user?.id) {
-      if (!liked) {
-        likeProduct(
-          { id: Number(id) },
-          {
-            onSuccess: () => {
-              setLiked(true);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You liked this product")
-              );
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("liking error", data.message);
-            },
-          }
-        );
-      } else {
-        unlikeProduct(
-          { id: Number(id) },
-          {
-            onSuccess: () => {
-              setLiked(false);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You unliked this product")
-              );
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("unliking error", data.message);
-            },
-          }
-        );
-      }
-    } else warnAboutSignIn();
-  };
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isLikePending) return;
 
-  const handleRate = () => {
-    if (user?.user?.id) {
-      rateProduct(
-        { id: Number(id), userId: user.user.id, rating: rating },
+    const prevLiked = liked;
+    const nextLiked = !prevLiked;
+    // Optimistically flip heart state immediately
+    setLiked(nextLiked);
+
+    if (nextLiked) {
+      likeProduct(
+        { id: Number(id) },
         {
           onSuccess: () => {
             showToast(
               "success",
               toastT("Success"),
-              toastT("Rated successfully")
+              toastT("You liked this product")
             );
-            setRated(true);
-            refetch();
           },
           onError: (data) => {
+            setLiked(prevLiked);
             showToast(
               "error",
               toastT("Error"),
               toastT("Internal server error")
             );
-            console.error("rate error", data.message);
+            console.error("liking error", data.message);
           },
         }
       );
-    } else warnAboutSignIn();
-  };
-
-  const handleComment = (commentValue: string) => {
-    if (user?.user?.id) {
-      commentProduct(
-        { id: Number(id), userId: user.user.id, comment: commentValue },
+    } else {
+      unlikeProduct(
+        { id: Number(id) },
         {
           onSuccess: () => {
             showToast(
               "success",
-              toastT("Successfull"),
-              toastT("Your comment is submitted")
+              toastT("Success"),
+              toastT("You unliked this product")
             );
-            refetch();
-            setCommentSubmitted(true);
-            setTimeout(() => setCommentSubmitted(false), 1000);
           },
           onError: (data) => {
+            setLiked(prevLiked);
             showToast(
               "error",
               toastT("Error"),
               toastT("Internal server error")
             );
-            console.error("comment error", data.message);
+            console.error("unliking error", data.message);
           },
         }
       );
-    } else warnAboutSignIn();
+    }
   };
 
-  const handleDeleteComment = (commentId: number) => {
-    if (user?.user?.id) {
-      deleteComment(
-        { id: commentId },
-        {
-          onSuccess: () => {
-            showToast(
-              "success",
-              toastT("Successfull"),
-              toastT("Your comment is deleted")
-            );
-            setComments((prev) => prev.filter((c) => c.id !== commentId));
-          },
-          onError: (data) => {
-            showToast(
-              "error",
-              toastT("Error"),
-              toastT("Internal server error")
-            );
-            console.error("comment error", data.message);
-          },
-        }
+  const handleRate = () => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isRatePending) return;
+
+    const prevRated = rated;
+    const prevProduct = product;
+    const targetRating = rating;
+
+    // Optimistically mark rated immediately
+    setRated(true);
+    setProduct((prev) =>
+      prev
+        ? {
+            ...prev,
+            ratedByUser: targetRating,
+            userReview: prev.userReview
+              ? { ...prev.userReview, rating: targetRating }
+              : { id: -1, rating: targetRating, review: null },
+          }
+        : prev
+    );
+
+    rateProduct(
+      { id: Number(id), userId: user.user.id, rating: targetRating },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Success"),
+            toastT("Rated successfully")
+          );
+          refetch();
+        },
+        onError: (data) => {
+          setRated(prevRated);
+          setProduct(prevProduct);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("rate error", data.message);
+        },
+      }
+    );
+  };
+
+  const handleSaveReview = (reviewText: string, ratingValue: number) => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isReviewPending) return;
+
+    const prevProduct = product;
+    const prevRated = rated;
+    const prevRating = rating;
+    const nowIso = new Date().toISOString();
+    const authorName =
+      user.user.name?.trim() ||
+      user.user.email?.split("@")[0] ||
+      "You";
+
+    // Optimistically update rating, userReview, and reviews list immediately
+    setRating(ratingValue);
+    setRated(true);
+    setProduct((prev) => {
+      if (!prev) return prev;
+      const existingReviews = prev.reviews ?? [];
+      const existingOwnIdx = existingReviews.findIndex((r) => r.isOwn);
+      const optimisticId =
+        prev.userReview?.id && prev.userReview.id > 0
+          ? prev.userReview.id
+          : -Date.now();
+      const optimisticItem = {
+        id: optimisticId,
+        userId: user.user.id,
+        authorName,
+        review: reviewText,
+        rating: ratingValue,
+        created_at:
+          existingOwnIdx >= 0
+            ? existingReviews[existingOwnIdx].created_at
+            : nowIso,
+        updated_at: nowIso,
+        isOwn: true,
+      };
+      const updatedReviews =
+        existingOwnIdx >= 0
+          ? existingReviews.map((r, i) =>
+              i === existingOwnIdx ? optimisticItem : r
+            )
+          : [optimisticItem, ...existingReviews];
+
+      return {
+        ...prev,
+        ratedByUser: ratingValue,
+        reviewsCount: updatedReviews.length,
+        reviews: updatedReviews,
+        userReview: {
+          id: optimisticId,
+          rating: ratingValue,
+          review: reviewText,
+          created_at: optimisticItem.created_at,
+          updated_at: nowIso,
+        },
+      };
+    });
+
+    saveReview(
+      {
+        id: Number(id),
+        review: reviewText,
+        rating: ratingValue,
+      },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Successfull"),
+            toastT("Your review is submitted")
+          );
+          refetch();
+          setReviewSubmitted(true);
+          setTimeout(() => setReviewSubmitted(false), 600);
+        },
+        onError: (data) => {
+          setProduct(prevProduct);
+          setRated(prevRated);
+          setRating(prevRating);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("review error", data.message);
+        },
+      }
+    );
+  };
+
+  const handleDeleteReview = (reviewId: number) => {
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isReviewPending || reviewId <= 0) return;
+
+    const prevProduct = product;
+    const prevRated = rated;
+    const prevRating = rating;
+
+    // Optimistically remove review immediately
+    setRated(false);
+    setRating(1);
+    setProduct((prev) => {
+      if (!prev) return prev;
+      const updatedReviews = (prev.reviews ?? []).filter(
+        (r) => r.id !== reviewId && !r.isOwn
       );
-    } else warnAboutSignIn();
+      return {
+        ...prev,
+        ratedByUser: null,
+        reviewsCount: updatedReviews.length,
+        reviews: updatedReviews,
+        userReview: null,
+      };
+    });
+
+    deleteReview(
+      { id: reviewId },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Successfull"),
+            toastT("Your review is deleted")
+          );
+          refetch();
+        },
+        onError: (data) => {
+          setProduct(prevProduct);
+          setRated(prevRated);
+          setRating(prevRating);
+          showToast(
+            "error",
+            toastT("Error"),
+            toastT("Internal server error")
+          );
+          console.error("review delete error", data.message);
+        },
+      }
+    );
   };
 
-  if (isLoading) return <div>Loading...</div>;
+  if (isLoading)
+    return (
+      <div className="mt-4 lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] pb-16 flex flex-col gap-6 animate-pulse">
+        <div className="h-7 w-56 rounded-lg bg-foreground/10" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 items-center min-h-[380px]">
+          <div className="h-80 rounded-3xl bg-varWhite border border-foreground/10" />
+          <div className="h-72 rounded-3xl bg-varWhite border border-primary/30" />
+        </div>
+      </div>
+    );
 
   if (!id) return notFound();
 
@@ -336,10 +470,12 @@ const ProductIdClient = () => {
 
   return (
     <div className="mt-4 lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px]">
-      <div>
-        PathName: <span>Home</span>
-        <span>/Shop/{id}</span>
-      </div>
+      <Breadcrumb
+        items={[
+          { label: "Shop", href: "/shop" },
+          { label: product.title || `#${id}` },
+        ]}
+      />
 
       {/* product main page */}
       <div className="relative w-full sm:flex items-center gap-4 mb-4 mt-5">
@@ -536,18 +672,23 @@ const ProductIdClient = () => {
                   rated={rated}
                   rating={rating}
                   setRating={setRating}
+                  isPending={isRatePending}
                 />
-                <ProductComment
-                  handleComment={handleComment}
-                  handleDeleteComment={handleDeleteComment}
-                  comments={comments}
-                  submitted={commentSubmitted}
+                <ProductReviewModal
+                  handleSaveReview={handleSaveReview}
+                  handleDeleteReview={handleDeleteReview}
+                  existingReview={product.userReview}
+                  submitted={reviewSubmitted}
+                  initialRating={rated ? rating : 0}
+                  isPending={isReviewPending}
                 />
                 <button
+                  type="button"
+                  disabled={isLikePending}
                   onClick={() => {
                     handleLikeAction();
                   }}
-                  className="rounded-sm self-stretch lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px01px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
+                  className="rounded-sm self-stretch lg:px-2 px-1 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Heart
                     size={18}
@@ -687,108 +828,155 @@ const ProductIdClient = () => {
         <div className="font-semibold">{product.description}</div>
       </div>
 
-      {/* product reviews */}
-      <div className="mb-4">
-        <div className="md:text-2xl sm:text-xl text-lg font-bold mb-2 flex w-full items-center justify-between">
-          <span>Reviews</span>
-          {product.reviews?.length > 6 && (
-            <Dialog>
-              <DialogTrigger asChild>
-                <span className="text-primary md:text-[16px] text-xs font-semibold cursor-pointer">
-                  {t("See All")}
+      {/* product reviews (real product_reviews table rows) */}
+      <div className="mb-8 mt-6">
+        {(() => {
+          const allReviews = product.reviews ?? [];
+
+          return (
+            <>
+              <div className="md:text-2xl sm:text-xl text-lg font-bold mb-3 flex w-full items-center justify-between">
+                <span>
+                  Reviews{" "}
+                  <span className="text-sm font-semibold text-foreground/55">
+                    ({allReviews.length})
+                  </span>
                 </span>
-              </DialogTrigger>
-              <DialogContent className="sm:min-w-[80vw] w-auto min-w-[300px] max-h-[80svh] overflow-auto">
-                <DialogTitle className="lg:text-xl font-bold sm:text-lg text-[16px]">
-                  Reviews
-                </DialogTitle>
-                <div className="font-semibold grid lg:grid-cols-3 sm:grid-cols-2 grid-cols-1 items-start gap-1 md:overflow-x-visible overflow-x-scroll">
-                  {product.reviews?.map((r, index) => {
+                {allReviews.length > 6 && (
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <button
+                        type="button"
+                        className="text-primary md:text-base text-xs font-semibold cursor-pointer hover:underline"
+                      >
+                        {t("See All")}
+                      </button>
+                    </DialogTrigger>
+                    <DialogContent className="sm:min-w-[75vw] w-[92vw] max-h-[80svh] overflow-auto rounded-2xl bg-varWhite border border-primary/35 p-5">
+                      <DialogTitle className="text-xl font-extrabold">
+                        All Reviews ({allReviews.length})
+                      </DialogTitle>
+                      <div className="grid lg:grid-cols-3 sm:grid-cols-2 grid-cols-1 gap-3 mt-2">
+                        {allReviews.map((rev) => {
+                          const initials = rev.authorName
+                            .split(" ")
+                            .map((w) => w[0]?.toUpperCase())
+                            .slice(0, 2)
+                            .join("");
+                          const dateText = rev.created_at
+                            ? new Date(rev.created_at).toLocaleDateString()
+                            : "Verified purchase";
+                          return (
+                            <div
+                              key={rev.id}
+                              className="p-3.5 rounded-xl border border-foreground/12 bg-background/60 flex flex-col gap-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-9 h-9 rounded-full bg-primary text-black font-extrabold text-xs flex items-center justify-center shrink-0">
+                                    {initials || "U"}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-bold truncate">
+                                      {rev.authorName}
+                                      {rev.isOwn && (
+                                        <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-foreground font-bold">
+                                          You
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-foreground/55">
+                                      {dateText}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="inline-flex items-center gap-1 shrink-0">
+                                  <span className="text-sm font-bold">
+                                    {Number(rev.rating).toFixed(1)}
+                                  </span>
+                                  <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
+                                </div>
+                              </div>
+                              <p className="text-sm text-foreground/85 leading-relaxed">
+                                {rev.review}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+                )}
+              </div>
+
+              {allReviews.length === 0 ? (
+                <div className="p-6 rounded-2xl border border-dashed border-foreground/20 bg-varWhite/60 text-sm text-foreground/60 text-center">
+                  No reviews yet — be the first to rate and review this sneaker!
+                </div>
+              ) : (
+                <div className="grid lg:grid-cols-3 md:grid-cols-2 grid-cols-1 gap-3">
+                  {allReviews.slice(0, 6).map((rev) => {
+                    const initials = rev.authorName
+                      .split(" ")
+                      .map((w) => w[0]?.toUpperCase())
+                      .slice(0, 2)
+                      .join("");
+                    const dateText = rev.created_at
+                      ? new Date(rev.created_at).toLocaleDateString()
+                      : "Verified purchase";
                     return (
                       <div
-                        key={index}
-                        className="flex-shrink-0 md:px-2.5 md:py-2 sm:px-2 sm:py-1.5 p-1.5 rounded-md border bg-white dark:bg-black"
+                        key={rev.id}
+                        className="p-4 rounded-2xl border border-foreground/12 bg-varWhite shadow-xs flex flex-col gap-2.5"
                       >
-                        <div className="flex items-center justify-between sm:gap-2 gap-1 mb-2">
-                          <div className="flex items-center gap-2">
-                            <div className="md:w-10 w-6 aspect-square rounded-full bg-primary"></div>
-                            <div className="flex flex-col">
-                              <div className="sm:text-sm text-[10px] font-semibold">
-                                Abdukayumov M.
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-primary text-black font-extrabold text-xs flex items-center justify-center shrink-0">
+                              {initials || "U"}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold truncate">
+                                {rev.authorName}
+                                {rev.isOwn && (
+                                  <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-primary/20 text-foreground font-bold">
+                                    You
+                                  </span>
+                                )}
                               </div>
-                              <div className="sm:text-xs text-[10px] text-gray-500">
-                                2025.09.08
+                              <div className="text-[11px] text-foreground/55">
+                                {dateText}
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <span className="text-sm sm:text-[16px]">4.5</span>
-                            <Star
-                              color="yellow"
-                              size={12}
-                              fill="yellow"
-                              className="sm:hidden flex"
-                            />
-                            <Star
-                              color="yellow"
-                              size={16}
-                              fill="yellow"
-                              className="hidden sm:flex"
-                            />
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-background border border-foreground/10 text-xs font-bold">
+                              {Number(rev.rating).toFixed(1)}
+                              <Star className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400" />
+                            </span>
+                            {rev.isOwn && rev.id > 0 && (
+                              <button
+                                type="button"
+                                disabled={isReviewPending}
+                                aria-label="Delete my review"
+                                onClick={() => handleDeleteReview(rev.id)}
+                                className="p-1 rounded-lg text-red-500 hover:bg-red-500/12 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <p className="sm:text-sm text-xs">{r}</p>
+                        <p className="text-sm text-foreground/85 leading-relaxed">
+                          {rev.review}
+                        </p>
                       </div>
                     );
                   })}
                 </div>
-              </DialogContent>
-            </Dialog>
-          )}
-        </div>
-
-        <div className="font-semibold flex md:grid lg:grid-cols-3 grid-cols-2 items-start gap-1 md:overflow-x-visible overflow-x-scroll">
-          {product.reviews?.map((r, index) => {
-            if (width >= 768 && index >= 6) return;
-
-            return (
-              <div
-                key={index}
-                className="flex-shrink-0 md:w-auto sm:w-[40vw] w-[55vw] md:px-2.5 md:py-2 sm:px-2 sm:py-1.5 p-1.5 rounded-md border bg-white dark:bg-black"
-              >
-                <div className="flex items-center justify-between sm:gap-2 gap-1 mb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="md:w-10 w-6 aspect-square rounded-full bg-primary"></div>
-                    <div className="flex flex-col">
-                      <div className="sm:text-sm text-[10px] font-semibold">
-                        Abdukayumov M.
-                      </div>
-                      <div className="sm:text-xs text-[10px] text-gray-500">
-                        2025.09.08
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-sm sm:text-[16px]">4.5</span>
-                    <Star
-                      color="yellow"
-                      size={12}
-                      fill="yellow"
-                      className="sm:hidden flex"
-                    />
-                    <Star
-                      color="yellow"
-                      size={16}
-                      fill="yellow"
-                      className="hidden sm:flex"
-                    />
-                  </div>
-                </div>
-                <p className="sm:text-sm text-xs">{r}</p>
-              </div>
-            );
-          })}
-        </div>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {/* product key features */}

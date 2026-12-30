@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { useCustomToast } from "@/context/CustomToastContext";
 import { useAuth } from "@/context/AuthContext";
 import { useApiMutation } from "@/hooks/useApiMutation";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { cn, calcPrice } from "@/lib/utils";
 
 type ProductIdClientLikeProps = {
@@ -18,10 +18,10 @@ type ProductIdClientLikeProps = {
   userId?: string;
 };
 
-type ProductIdClientCommentProps = {
+type ProductIdClientReviewProps = {
   id: number;
-  userId?: string;
-  comment: string;
+  review: string;
+  rating: number;
 };
 
 type ResponseProps = {
@@ -40,9 +40,11 @@ const ProductCard = ({
   const colors = product.color;
   const sizes = product.size;
   const [liked, setLiked] = useState(false);
-  const [commentDialogOpen, setCommentDialogOpen] = useState(false);
-  const [commentValue, setCommentValue] = useState("");
-  const [commented, setCommented] = useState(false);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const [reviewText, setReviewText] = useState("");
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [hasUserReview, setHasUserReview] = useState(false);
 
   const { theme } = useTheme();
   const t = useTranslations("Shop");
@@ -51,7 +53,11 @@ const ProductCard = ({
   const { user } = useAuth();
 
   useEffect(() => {
-    setCommented(Boolean(product.comments && product.comments.length > 0));
+    setHasUserReview(
+      Boolean(
+        product.userReview?.review && product.userReview.review.trim().length > 0
+      )
+    );
     setLiked(Boolean(product.is_liked));
   }, [product]);
 
@@ -63,99 +69,149 @@ const ProductCard = ({
     );
   };
 
-  const { mutate: likeProduct } = useApiMutation<
+  const { mutate: likeProduct, isPending: isLiking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/like", "post");
 
-  const { mutate: unlikeProduct } = useApiMutation<
+  const { mutate: unlikeProduct, isPending: isUnliking } = useApiMutation<
     ResponseProps,
     ProductIdClientLikeProps
   >("/sneakers/product/unlike", "post");
 
-  const { mutate: commentProduct } = useApiMutation<
+  const { mutate: saveReview, isPending: isSavingReview } = useApiMutation<
     ResponseProps,
-    ProductIdClientCommentProps
-  >("/sneakers/product/comment", "post");
+    ProductIdClientReviewProps
+  >("/sneakers/product/review", "post");
+
+  const isLikePending = isLiking || isUnliking;
 
   const handleLikeAction = () => {
-    if (user?.user?.id) {
-      if (!liked) {
-        likeProduct(
-          { id: Number(product.id), userId: user.user.id },
-          {
-            onSuccess: () => {
-              setLiked(true);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You liked this product")
-              );
-              if (refetch) refetch();
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("liking error", data.message);
-            },
-          }
-        );
-      } else {
-        unlikeProduct(
-          { id: Number(product.id), userId: user.user.id },
-          {
-            onSuccess: () => {
-              setLiked(false);
-              showToast(
-                "success",
-                toastT("Success"),
-                toastT("You unliked this product")
-              );
-              if (refetch) refetch();
-            },
-            onError: (data) => {
-              showToast(
-                "error",
-                toastT("Error"),
-                toastT("Internal server error")
-              );
-              console.error("unliking error", data.message);
-            },
-          }
-        );
-      }
-    } else warnAboutSignIn();
-  };
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isLikePending) return;
 
-  const handleComment = (commentValue: string) => {
-    if (user?.user?.id) {
-      commentProduct(
-        { id: Number(product.id), userId: user.user.id, comment: commentValue },
+    const prevLiked = liked;
+    const nextLiked = !prevLiked;
+    // Optimistically toggle liked state immediately
+    setLiked(nextLiked);
+
+    if (nextLiked) {
+      likeProduct(
+        { id: Number(product.id), userId: user.user.id },
         {
           onSuccess: () => {
             showToast(
               "success",
-              toastT("Successfull"),
-              toastT("Your comment is submitted")
+              toastT("Success"),
+              toastT("You liked this product")
             );
-            setCommentValue("");
-            setCommented(true);
             if (refetch) refetch();
           },
           onError: (data) => {
+            setLiked(prevLiked);
             showToast(
               "error",
               toastT("Error"),
               toastT("Internal server error")
             );
-            console.error("comment error", data.message);
+            console.error("liking error", data.message);
           },
         }
       );
-    } else warnAboutSignIn();
+    } else {
+      unlikeProduct(
+        { id: Number(product.id), userId: user.user.id },
+        {
+          onSuccess: () => {
+            showToast(
+              "success",
+              toastT("Success"),
+              toastT("You unliked this product")
+            );
+            if (refetch) refetch();
+          },
+          onError: (data) => {
+            setLiked(prevLiked);
+            showToast(
+              "error",
+              toastT("Error"),
+              toastT("Internal server error")
+            );
+            console.error("unliking error", data.message);
+          },
+        }
+      );
+    }
+  };
+
+  const handleOpenReviewDialog = () => {
+    if (isSavingReview) return;
+    setReviewText(product.userReview?.review ?? "");
+    setReviewRating(product.userReview?.rating ?? 0);
+    setReviewError(null);
+    setReviewDialogOpen(true);
+  };
+
+  const handleSaveReview = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.user?.id) {
+      warnAboutSignIn();
+      return;
+    }
+    if (isSavingReview) return;
+
+    const hasReviewText = reviewText.trim().length > 0;
+    const hasRating = reviewRating >= 1 && reviewRating <= 5;
+    if (!hasRating && !hasReviewText) {
+      const msg = "Please select a star rating and write your review.";
+      setReviewError(msg);
+      showToast("warning", "Review incomplete", msg);
+      return;
+    }
+    if (!hasRating) {
+      const msg = "Please rate this sneaker (1–5 stars) to submit your review.";
+      setReviewError(msg);
+      showToast("warning", "Rating required", msg);
+      return;
+    }
+    if (!hasReviewText) {
+      const msg = "Please write your review text to submit.";
+      setReviewError(msg);
+      showToast("warning", "Review required", msg);
+      return;
+    }
+
+    setReviewError(null);
+    const prevHasReview = hasUserReview;
+    // Optimistically mark reviewed and close modal immediately
+    setHasUserReview(true);
+    setReviewDialogOpen(false);
+
+    saveReview(
+      {
+        id: Number(product.id),
+        review: reviewText.trim(),
+        rating: reviewRating,
+      },
+      {
+        onSuccess: () => {
+          showToast(
+            "success",
+            toastT("Successfull"),
+            toastT("Your review is submitted")
+          );
+          if (refetch) refetch();
+        },
+        onError: (data) => {
+          setHasUserReview(prevHasReview);
+          showToast("error", toastT("Error"), toastT("Internal server error"));
+          console.error("review error", data.message);
+        },
+      }
+    );
   };
 
   const rating = Number(product.rating).toFixed(1);
@@ -165,7 +221,7 @@ const ProductCard = ({
   }
 
   return (
-    <div className="relative">
+    <div className="relative isolate">
       <div className="productCard group relative flex justify-center gap-2">
         <Link
           href={`/shop/${product.id}`}
@@ -300,7 +356,7 @@ const ProductCard = ({
                   <Star size={12} color="yellow" fill="yellow" /> {rating} / 5
                 </div>
                 <div className="rounded-md bg-white dark:bg-black px-1 text-sm">
-                  {product.reviews?.length ?? 0} reviews
+                  {product.reviewsCount ?? 0} reviews
                 </div>
               </div>
               <div className="flex items-center gap-2 justify-center">
@@ -337,11 +393,13 @@ const ProductCard = ({
         <div className="z-10 bg-background absolute left-0 right-0 bottom-0 top-0"></div>
 
         {noAnimatedButtons ? null : (
-          <div className="absolute z-[1000] cardButtonsWrapper opacity-0 lg:flex hidden translate-y-[0%] top-0 py-1 left-0 right-0 bg-transparent transition-all duration-[350ms] items-center justify-between">
+          <div className="absolute z-40 cardButtonsWrapper opacity-0 lg:flex hidden translate-y-[0%] top-0 py-1 left-0 right-0 bg-transparent transition-all duration-[350ms] items-center justify-between">
             <div className="flex items-center gap-2 ml-[2px]">
               <button
+                type="button"
+                disabled={isLikePending}
                 onClick={() => handleLikeAction()}
-                className="p-1 cursor-pointer rounded-2xl cardButtons bg-white text-black border-1 border-black/20 dark:border-transparent translate-y-[150%] transition-all duration-300"
+                className="p-1 cursor-pointer rounded-2xl cardButtons bg-white text-black border-1 border-black/20 dark:border-transparent translate-y-[150%] transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Heart
                   size={16}
@@ -350,13 +408,15 @@ const ProductCard = ({
                 />
               </button>
               <button
-                onClick={() => setCommentDialogOpen(true)}
-                className="p-1 cursor-pointer rounded-2xl bg-white text-black border-1 border-black/20 dark:border-transparent cardButtons translate-y-[150%] transition-all duration-300 delay-75"
+                type="button"
+                disabled={isSavingReview}
+                onClick={handleOpenReviewDialog}
+                className="p-1 cursor-pointer rounded-2xl bg-white text-black border-1 border-black/20 dark:border-transparent cardButtons translate-y-[150%] transition-all duration-300 delay-75 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <MessageCircle
                   size={16}
                   color="black"
-                  fill={commented ? "black" : "transparent"}
+                  fill={hasUserReview ? "black" : "transparent"}
                 />
               </button>
             </div>
@@ -372,55 +432,89 @@ const ProductCard = ({
       </div>
 
       <Dialog
-        open={commentDialogOpen}
-        onOpenChange={(open) => setCommentDialogOpen(open)}
+        open={reviewDialogOpen}
+        onOpenChange={(open) => {
+          setReviewDialogOpen(open);
+          if (!open) setReviewError(null);
+        }}
       >
         <DialogContent
-          aria-describedby="comment modal"
-          aria-description="comment modal"
-          className="!w-[80vw] !max-w-[600px] p-4 flex flex-col gap-2 items-start"
+          aria-describedby="review modal"
+          className="!w-[92vw] !max-w-lg p-5 rounded-2xl bg-varWhite border border-primary/40 shadow-2xl"
         >
-          <DialogTitle className="text-xl flex gap-1">
-            <span>{t("Comment section")}:</span>
-            <span>{product.title}</span>
+          <DialogTitle className="text-lg sm:text-xl font-extrabold flex gap-1.5">
+            <span>
+              {hasUserReview ? "Edit Your Review:" : "Write a Review:"}
+            </span>
+            <span className="text-primary truncate">{product.title}</span>
           </DialogTitle>
-          <div className="w-full">
+          <form
+            onSubmit={handleSaveReview}
+            className="w-full flex flex-col gap-3"
+          >
+            <div className="p-3 rounded-xl border border-foreground/12 bg-background/60 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-foreground/70">
+                Rating <span className="text-red-500">*</span>
+              </span>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => {
+                      setReviewRating(star);
+                      if (reviewError) setReviewError(null);
+                    }}
+                    className="p-0.5 cursor-pointer hover:scale-110 transition-transform"
+                  >
+                    <Star
+                      className={cn(
+                        "w-6 h-6 transition-colors",
+                        reviewRating >= star
+                          ? "text-yellow-400 fill-yellow-400"
+                          : "text-foreground/25"
+                      )}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <textarea
-              name="comment"
-              id="comment"
-              className="w-full h-40 border border-primary/50 rounded-sm p-2 text-sm sm:text-[16px] "
-              placeholder={t("type your comment here")}
-              value={commentValue}
-              onChange={(e) => setCommentValue(e.target.value)}
-            ></textarea>
-          </div>
-          <div className={cn("w-full flex items-center gap-2 justify-end")}>
-            <DialogClose asChild className="relative">
+              name="review"
+              rows={4}
+              className="w-full rounded-xl border border-primary/45 focus:border-primary bg-background/60 p-3 text-sm resize-none focus:outline-none"
+              placeholder={t("type your review here")}
+              value={reviewText}
+              onChange={(e) => {
+                setReviewText(e.target.value);
+                if (reviewError) setReviewError(null);
+              }}
+            />
+
+            {reviewError && (
+              <div className="text-xs font-semibold text-red-500 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                {reviewError}
+              </div>
+            )}
+
+            <div className="w-full flex items-center gap-2 justify-between">
+              <span className="text-[11px] text-foreground/55">
+                Both rating &amp; review text required
+              </span>
               <button
-                disabled={commentValue.length <= 0}
-                onClick={() => {
-                  handleComment(commentValue);
-                }}
+                type="submit"
                 className={cn(
-                  "px-2 py-0.5 rounded-sm bg-primary text-white font-semibold group",
-                  commentValue.length <= 0
-                    ? "bg-primary/50 text-white/50 cursor-default"
-                    : "bg-primary cursor-pointer"
+                  "px-4 py-2 rounded-xl font-extrabold text-sm transition-all cursor-pointer",
+                  reviewRating >= 1 && reviewText.trim().length > 0
+                    ? "bg-primary text-black shadow-[0_0_10px_rgba(36,248,156,0.35)]"
+                    : "bg-foreground/15 text-foreground/55"
                 )}
               >
-                {t("Submit")}
-
-                <div
-                  className={cn(
-                    "absolute left-0 top-[115%] px-2 py-1 min-w-[250px] group-hover:scale-[1] group-hover:opacity-100 opacity-0 scale-[0] text-foreground text-start text-[13px] rounded-sm bg-background border border-foreground/20 transition-opacity duration-200",
-                    commentValue.length <= 0 ? "flex" : "hidden"
-                  )}
-                >
-                  {t("please type your comment to submit")}
-                </div>
+                {hasUserReview ? "Update Review" : "Submit Review"}
               </button>
-            </DialogClose>
-          </div>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

@@ -22,6 +22,21 @@ userRouter.get(
 );
 
 userRouter.get(
+  "/orders",
+  requireAuth as any,
+  async (req: AuthRequest, res: any) => {
+    try {
+      const userId = req.user?.userId ? String(req.user.userId) : null;
+      if (!userId) return res.status(401).json({ message: "Unauthorized" });
+      const orders = await UserModel.findUserOrders(userId);
+      return res.status(200).json(orders);
+    } catch (err: any) {
+      return res.status(500).json({ message: err.message });
+    }
+  }
+);
+
+userRouter.get(
   "/favourites",
   requireAuth as any,
   async (req: any, res: any) => {
@@ -51,7 +66,7 @@ userRouter.get(
 );
 
 userRouter.get(
-  "/myComments",
+  "/myReviews",
   requireAuth as any,
   async (req: any, res: any) => {
     try {
@@ -59,19 +74,28 @@ userRouter.get(
 
       if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
-      const commentsRows = await UserModel.findMyCommentsWithProducts(userId);
+      const reviewRows = await UserModel.findMyReviewsWithProducts(userId);
 
-      const updatedComments = commentsRows.map((c) => {
-        const { commentId, comment, commentCreatedAt, ...rest } = c;
+      const formattedReviews = reviewRows.map((r) => {
+        const {
+          reviewId,
+          reviewText,
+          userRating,
+          reviewCreatedAt,
+          reviewUpdatedAt,
+          ...rest
+        } = r;
         return {
-          id: commentId,
-          comment: comment,
-          created_at: commentCreatedAt,
+          id: reviewId,
+          review: reviewText,
+          rating: userRating,
+          created_at: reviewCreatedAt,
+          updated_at: reviewUpdatedAt,
           product: rest,
         };
       });
 
-      return res.status(200).json(updatedComments);
+      return res.status(200).json(formattedReviews);
     } catch (err: any) {
       if (res.status) {
         return res.status(500).json({ message: err.message });
@@ -137,25 +161,31 @@ userRouter.put(
 );
 
 userRouter.put(
-  "/comment/:id",
+  "/review/:id",
   requireAuth as any,
   async (req: any, res: any) => {
     try {
-      const commentId = parseInt(req.params.id as string) || Number(req.body.id);
-      const { comment } = req.body;
+      const reviewId = parseInt(req.params.id as string) || Number(req.body.id);
+      const reviewText =
+        typeof req.body.review === "string" ? req.body.review.trim() : "";
+      const hasRating =
+        req.body.rating !== undefined && req.body.rating !== null;
+      const numericRating = hasRating ? Number(req.body.rating) : undefined;
       const userId = req.user?.userId ? String(req.user.userId) : null;
 
-      if (
-        !commentId ||
-        Number.isNaN(commentId) ||
-        !userId ||
-        !comment ||
-        !String(comment).trim()
-      ) {
+      if (!reviewId || Number.isNaN(reviewId) || !userId || !reviewText) {
         return res.status(400).json({ message: "invalid request" });
       }
+      if (
+        numericRating !== undefined &&
+        (Number.isNaN(numericRating) || numericRating < 1 || numericRating > 5)
+      ) {
+        return res
+          .status(400)
+          .json({ message: "Rating must be between 1 and 5." });
+      }
 
-      await UserModel.updateComment(commentId, userId, String(comment).trim());
+      await UserModel.updateReview(reviewId, userId, reviewText, numericRating);
 
       return res.status(200).json({ message: "success" });
     } catch (err: any) {

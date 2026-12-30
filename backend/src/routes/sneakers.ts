@@ -2,12 +2,11 @@ import express from "express";
 import { optionalAuth, requireAuth } from "../middlewares/auth";
 import {
   AddToCart,
-  calcProductRating,
   checkIfUserLikedProduct,
-  commentAboutProduct,
-  deleteComment,
+  deleteReview,
   getInCartProducts,
   getProductById,
+  getProductFiltersMetadata,
   getTestimonials,
   getTrendingProducts,
   LikeProduct,
@@ -15,6 +14,7 @@ import {
   placeAnOrder,
   RateProduct,
   UnLikeProduct,
+  upsertProductReview,
 } from "../models/product";
 
 const sneakersRouter = express.Router();
@@ -86,6 +86,15 @@ sneakersRouter.get(
     }
   }
 );
+
+sneakersRouter.get("/filters", async (_req: any, res: any) => {
+  try {
+    const metadata = await getProductFiltersMetadata();
+    return res.status(200).json(metadata);
+  } catch (err: any) {
+    return res.status(500).json({ message: err.message });
+  }
+});
 
 sneakersRouter.get("/trending", async (_req: any, res: any) => {
   try {
@@ -297,7 +306,6 @@ sneakersRouter.post(
       }
 
       await RateProduct(id, userId, numericRating);
-      await calcProductRating(id);
 
       return res.status(200).json({ message: "success" });
     } catch (err: any) {
@@ -311,26 +319,38 @@ sneakersRouter.post(
 );
 
 sneakersRouter.post(
-  "/product/comment",
+  "/product/review",
   requireAuth as any,
   async (req: any, res: any) => {
     try {
       const id = Number(req.body.id);
-      const { comment } = req.body;
+      const reviewText =
+        typeof req.body.review === "string" ? req.body.review.trim() : "";
+      const numericRating = Number(req.body.rating);
       const userId = req.user?.userId ? String(req.user.userId) : null;
 
-      if (
-        !id ||
-        Number.isNaN(id) ||
-        !userId ||
-        !comment ||
-        !String(comment).trim()
-      ) {
+      if (!id || Number.isNaN(id) || !userId) {
         return res.status(400).json({ message: "invalid request" });
       }
-      await commentAboutProduct(id, userId, String(comment).trim());
+      if (!reviewText) {
+        return res
+          .status(400)
+          .json({ message: "Please write your review text." });
+      }
+      if (!numericRating || numericRating < 1 || numericRating > 5) {
+        return res
+          .status(400)
+          .json({ message: "Please select a rating between 1 and 5 stars." });
+      }
 
-      return res.status(200).json({ message: "success" });
+      const saved = await upsertProductReview(
+        id,
+        userId,
+        reviewText,
+        numericRating
+      );
+
+      return res.status(200).json({ message: "success", review: saved });
     } catch (err: any) {
       if (res.status) {
         return res.status(500).json({ message: err.message });
@@ -383,7 +403,7 @@ sneakersRouter.post(
 );
 
 sneakersRouter.delete(
-  "/product/comment/:id",
+  "/product/review/:id",
   requireAuth as any,
   async (req: any, res: any) => {
     try {
@@ -393,7 +413,7 @@ sneakersRouter.delete(
       if (!id || Number.isNaN(id) || !userId) {
         return res.status(400).json({ message: "invalid request" });
       }
-      await deleteComment(id, userId);
+      await deleteReview(id, userId);
 
       return res.status(200).json({ message: "success" });
     } catch (err: any) {

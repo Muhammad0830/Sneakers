@@ -1,22 +1,28 @@
 "use client";
 
 import Button from "@/components/ui/CustomButton";
+import Breadcrumb from "@/components/ui/Breadcrumb";
 import {
   MoreFiltersType,
   Filters,
   appliedFiltersType,
   Product,
+  ProductFiltersMetadata,
   ProductsDataProps,
 } from "@/types/types";
 import {
-  ChevronDown,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
   ChevronRight,
-  Filter,
+  RotateCcw,
   Search,
   ShoppingCart,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ProductCard from "@/components/ProductCard";
 import useApiQuery from "@/hooks/useApiQuery";
 import {
@@ -35,58 +41,45 @@ import {
 } from "@/components/SkeletonShopPage";
 import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/context/AuthContext";
-
-function hasChanges(
-  defaultValues: {
-    Gender: string[];
-    Size: string[];
-    Price: string[];
-    Color: string[];
-  },
-  selectedValuesMap: {
-    [key: string]: string[];
-  },
-  currentName: "Gender" | "Size" | "Price" | "Color"
-) {
-  if (
-    arraysHaveSameValues(
-      defaultValues[currentName],
-      selectedValuesMap[currentName]
-    )
-  )
-    return false;
-
-  return true;
-}
-
-function arraysHaveSameValues(
-  a: string[] | appliedFiltersType[] | undefined,
-  b: string[] | appliedFiltersType[] | undefined
-) {
-  if (a?.length !== b?.length) return false;
-  if (a && b) {
-    return [...a].sort().every((val, i) => val === [...b].sort()[i]);
-  }
-}
+import { useSearchParams } from "next/navigation";
+import { formatColorLabel } from "@/utils/colorPalette";
+import { cn } from "@/lib/utils";
 
 function buildQueryString(
-  filters: appliedFiltersType[], //Record<string, string[]>,
+  filters: appliedFiltersType[],
   page: number,
   limit: number,
-  sort?: { name: string; isActive: boolean; isAsc: boolean }
+  sort?: { name: string; isActive: boolean; isAsc: boolean },
+  search?: string
 ) {
   const newParams = new URLSearchParams();
 
   newParams.set("page", String(page));
   newParams.set("limit", String(limit));
 
+  if (search && search.trim()) {
+    newParams.set("search", search.trim());
+  }
+
   filters.forEach((filter: appliedFiltersType) => {
     if (filter.name === "Price") {
-      newParams.set("minPrice", String(filter.selectedValues[0]));
-      newParams.set("maxPrice", String(filter.selectedValues[1]));
-    } else {
+      if (filter.selectedValues[0]) {
+        newParams.set("minPrice", String(filter.selectedValues[0]));
+      }
+      if (filter.selectedValues[1]) {
+        newParams.set("maxPrice", String(filter.selectedValues[1]));
+      }
+    } else if (filter.name === "Color") {
       filter.selectedValues.forEach((v) => {
-        newParams.append(filter.name.toLowerCase(), String(v));
+        newParams.append("color", String(v).toLowerCase());
+      });
+    } else if (filter.name === "Size") {
+      filter.selectedValues.forEach((v) => {
+        newParams.append("size", String(v).toUpperCase());
+      });
+    } else if (filter.name === "Gender") {
+      filter.selectedValues.forEach((v) => {
+        newParams.append("gender", String(v).toLowerCase());
       });
     }
   });
@@ -99,6 +92,29 @@ function buildQueryString(
   return newParams.toString();
 }
 
+function getPaginationPages(
+  current: number,
+  total: number
+): Array<number | "ellipsis-left" | "ellipsis-right"> {
+  if (total <= 1) return [1];
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+
+  const pages: Array<number | "ellipsis-left" | "ellipsis-right"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  if (start > 2) pages.push("ellipsis-left");
+  for (let p = start; p <= end; p++) {
+    pages.push(p);
+  }
+  if (end < total - 1) pages.push("ellipsis-right");
+  pages.push(total);
+
+  return pages;
+}
+
 const moreFilters: MoreFiltersType[] = [
   { name: "Popular", isActive: false },
   { name: "Sale", isActive: false },
@@ -106,70 +122,86 @@ const moreFilters: MoreFiltersType[] = [
   { name: "New", isActive: false },
 ];
 
-const filters: MoreFiltersType[] = [
-  {
-    name: "Size",
-    isActive: false,
-  },
-  {
-    name: "Price",
-    isActive: false,
-  },
-  {
-    name: "Color",
-    isActive: false,
-  },
-  {
-    name: "Gender",
-    isActive: false,
-  },
+const filtersList: MoreFiltersType[] = [
+  { name: "Size", isActive: false },
+  { name: "Price", isActive: false },
+  { name: "Color", isActive: false },
+  { name: "Gender", isActive: false },
 ];
 
-const defaultValues: {
-  Gender: string[];
-  Size: string[];
-  Price: string[];
-  Color: string[];
-} = {
-  Gender: ["Men", "Women", "Kids"],
-  Size: ["XS", "S", "M", "L", "XL"],
+const emptyDraftValues: Record<string, string[]> = {
+  Gender: [],
+  Size: [],
   Price: ["", ""],
-  Color: ["White", "Black", "Red", "Lightblue", "Lightgreen", "Pink"],
+  Color: [],
 };
 
 export default function ShopClient() {
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get("search") || "";
+  const initialGender = searchParams.get("gender") || "";
+
   const [selectedFilter, setSelectedFilter] = useState<Filters | null>(null);
-  const [moreFilterOpen, setMoreFilterOpen] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<string[]>([]);
   const [selectedPopUp, setSelectedPopUp] = useState<MoreFiltersType | null>(
     null
   );
-  const [selectedValuesMap, setSelectedValuesMap] = useState<{
-    [key: string]: string[];
-  }>(defaultValues);
+  const [selectedValuesMap, setSelectedValuesMap] = useState<
+    Record<string, string[]>
+  >(() => ({
+    ...emptyDraftValues,
+    ...(initialGender ? { Gender: [initialGender.toLowerCase()] } : {}),
+  }));
   const [appliedFilters, setAppliedFilters] = useState<appliedFiltersType[]>(
-    []
+    () =>
+      initialGender
+        ? [{ name: "Gender", selectedValues: [initialGender.toLowerCase()] }]
+        : []
   );
-  const [specificFilters, setSpecificFilters] =
-    useState<MoreFiltersType[]>(filters);
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [sortingDialogOpen, setSortingDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
   const limit = 12;
-  const { showToast, showLoadingToast, hideLoadingToast } = useCustomToast();
+
+  const { showToast } = useCustomToast();
   const t = useTranslations("Shop");
   const toastT = useTranslations("Toast");
   const parentRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
 
+  // Debounce search input for smooth UX
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Reset to page 1 when filters, sort, or search change
   useEffect(() => {
     setPage(1);
-  }, [appliedFilters, selectedFilter]);
+  }, [appliedFilters, selectedFilter, debouncedSearch]);
 
-  const queryString = buildQueryString(
-    appliedFilters,
-    page,
-    limit,
-    selectedFilter || undefined
+  const { data: filterMeta } = useApiQuery<ProductFiltersMetadata>(
+    "/sneakers/filters",
+    {
+      key: ["SneakersFiltersMeta"],
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    }
+  );
+
+  const queryString = useMemo(
+    () =>
+      buildQueryString(
+        appliedFilters,
+        page,
+        limit,
+        selectedFilter || undefined,
+        debouncedSearch
+      ),
+    [appliedFilters, page, limit, selectedFilter, debouncedSearch]
   );
 
   const { data, isLoading, isError, refetch } = useApiQuery<ProductsDataProps>(
@@ -178,14 +210,6 @@ export default function ShopClient() {
       key: ["Sneakers", page, limit, queryString],
     }
   );
-
-  useEffect(() => {
-    if (isLoading) {
-      showLoadingToast(t("Loading the data"));
-    } else {
-      setTimeout(() => hideLoadingToast(), 1000);
-    }
-  }, [isLoading]); // eslint-disable-line
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -209,488 +233,379 @@ export default function ShopClient() {
     };
   }, [selectedPopUp]);
 
-  const products: Product[] = data?.data ?? [];
-  const totalPages = data?.totalPages ?? 1;
-  const total = data?.total ?? 0;
+  const handleApplyFilter = (name: string, values: string[]) => {
+    const isEmpty =
+      name === "Price"
+        ? !values[0] && !values[1]
+        : !values || values.length === 0;
 
-  const handleNext = () => {
-    setPage((p) => Math.min(p + 1, totalPages));
-  };
-
-  const handlePrev = () => {
-    setPage((p) => Math.max(p - 1, 1));
-  };
-
-  const toggleFilter = (
-    name: string,
-    type: "apply" | "remove" | "update" | "none"
-  ) => {
-    const values = selectedValuesMap[name] || [];
-
-    if (name === "All") {
-      setSpecificFilters(filters);
-      setActiveOrder([]);
+    if (isEmpty) {
+      handleClearFilter(name);
       return;
     }
 
-    if (type === "apply") {
-      setAppliedFilters((prev) => [...prev, { name, selectedValues: values }]);
-    } else if (type === "remove") {
-      setAppliedFilters((prev) => prev.filter((f) => f.name !== name));
-      if (
-        name === "Size" ||
-        name === "Color" ||
-        name === "Price" ||
-        name === "Gender"
-      ) {
-        setSelectedValuesMap((prev) => ({
-          ...prev,
-          [name]: defaultValues[name],
-        }));
-      }
-    } else if (type === "update") {
-      setAppliedFilters((prev) =>
-        prev.map((f) =>
+    setAppliedFilters((prev) => {
+      const exists = prev.some((f) => f.name === name);
+      if (exists) {
+        return prev.map((f) =>
           f.name === name ? { ...f, selectedValues: values } : f
-        )
-      );
-      return;
-    }
-
-    const isActive = specificFilters.find((f) => f.name === name)?.isActive;
-
-    setSpecificFilters((prev) =>
-      prev.map((filter) =>
-        filter.name === name
-          ? { ...filter, isActive: !filter.isActive }
-          : filter
-      )
-    );
-
-    setActiveOrder((prev) =>
-      !isActive ? [...prev, name] : prev.filter((n) => n !== name)
-    );
+        );
+      }
+      return [...prev, { name, selectedValues: values }];
+    });
   };
 
-  const activeFiltersInOrder = activeOrder.map((name) =>
-    specificFilters.find((f) => f.name === name)
+  const handleClearFilter = (name: string) => {
+    setAppliedFilters((prev) => prev.filter((f) => f.name !== name));
+    setSelectedValuesMap((prev) => ({
+      ...prev,
+      [name]: name === "Price" ? ["", ""] : [],
+    }));
+  };
+
+  const handleApplyAllDrafts = () => {
+    const nextApplied: appliedFiltersType[] = [];
+    for (const f of filtersList) {
+      const vals = selectedValuesMap[f.name] || [];
+      const isEmpty =
+        f.name === "Price" ? !vals[0] && !vals[1] : vals.length === 0;
+      if (!isEmpty) {
+        nextApplied.push({ name: f.name, selectedValues: vals });
+      }
+    }
+    setAppliedFilters(nextApplied);
+  };
+
+  const handleResetAll = () => {
+    setSelectedValuesMap(emptyDraftValues);
+    setAppliedFilters([]);
+    setSelectedFilter(null);
+    setSearchInput("");
+    setDebouncedSearch("");
+    setSelectedPopUp(null);
+  };
+
+  const products: Product[] = data?.data ?? [];
+  const totalPages = Math.max(1, data?.totalPages ?? 1);
+  const total = data?.total ?? 0;
+  const paginationItems = useMemo(
+    () => getPaginationPages(page, totalPages),
+    [page, totalPages]
   );
 
+  const hasAnyActiveFilter =
+    appliedFilters.length > 0 ||
+    Boolean(selectedFilter) ||
+    Boolean(debouncedSearch);
+
+  const formatFilterSummary = (f: appliedFiltersType) => {
+    if (f.name === "Price") {
+      const [min, max] = f.selectedValues;
+      if (min && max) return `$${min} – $${max}`;
+      if (min) return `From $${min}`;
+      if (max) return `Up to $${max}`;
+      return "";
+    }
+    if (f.name === "Color") {
+      return f.selectedValues.map(formatColorLabel).join(", ");
+    }
+    if (f.name === "Gender") {
+      return f.selectedValues
+        .map((g) => g.charAt(0).toUpperCase() + g.slice(1))
+        .join(", ");
+    }
+    return f.selectedValues.join(", ");
+  };
+
   return (
-    <div className="lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] mt-4 flex flex-col">
-      <div className="mb-2">pathname: Home/shop</div>
-
-      {/* filtering */}
-      <div className="z-40 flex-row sm:flex hidden items-center lg:gap-12.5 md:gap-6 justify-center gap-2 self-center relative mb-16 lg:w-auto w-full">
-        <Button
-          onClick={() => {
-            toggleFilter("All", "none");
-            setSelectedValuesMap(defaultValues);
-            setAppliedFilters([]);
-          }}
-          className={`text-xl lg:min-w-[6rem] min-w-[4rem] border-[2px] ${
-            specificFilters.some((f) => f.isActive) ? "" : "active"
-          }`}
-          variants="borderedWithShadow"
-        >
-          {t("All")}
-        </Button>
-
-        <div
-          ref={parentRef}
-          className=" items-center flex lg:gap-12.5 gap-2 justify-between md:gap-6 "
-        >
-          {specificFilters
-            ? specificFilters.map((filter: MoreFiltersType, index: number) => {
-                const currentName = selectedPopUp?.name || "";
-                const currentValues = selectedValuesMap[currentName] || [];
-
-                const existing = appliedFilters.find(
-                  (f) => f.name === currentName
-                );
-
-                return (
-                  <div className="relative z-40" key={index}>
-                    <ShopPageFilterPopOver
-                      selectedPopUp={selectedPopUp}
-                      filter={filter}
-                      index={index}
-                      selectedValuesMap={selectedValuesMap}
-                      setSelectedValuesMap={setSelectedValuesMap}
-                      setSelectedPopUp={setSelectedPopUp}
-                      existing={existing}
-                      currentName={currentName}
-                      currentValues={currentValues}
-                      toggleFilter={toggleFilter}
-                      defaultValues={defaultValues}
-                      appliedFilters={appliedFilters}
-                      showToast={showToast}
-                      hasChanges={hasChanges}
-                      arraysHaveSameValues={arraysHaveSameValues}
-                      isDummyDataWorking={false}
-                    />
-                  </div>
-                );
-              })
-            : null}
-        </div>
-
-        <div className="relative">
-          <Button
-            onClick={() => {
-              setMoreFilterOpen((prev) => !prev);
-              setSelectedPopUp(null);
-            }}
-            className="text-xl border-[2px] flex items-center gap-4 lg:px-8"
-          >
-            <span>{t("Sorts")}</span>
-            <ChevronDown
-              size={28}
-              color="white"
-              className={`rotate-0 lg:block hidden transition-transform duration-500 ease-in-out`}
-              style={{
-                animationDelay: `${moreFilterOpen ? "0" : "2000ms"}`,
-                animationName: `${moreFilterOpen ? "" : "bounceAnim2"}`,
-                animationIterationCount: "infinite",
-                animationDuration: `${moreFilterOpen ? "" : "4.2s"}`,
-              }}
-            />
-          </Button>
-          <button
-            onClick={() => setSortingDialogOpen(true)}
-            className="absolute inset-0 transparent z-20 lg:hidden "
-          ></button>
-        </div>
-
-        <div
-          className={`absolute lg:flex hidden bottom-[0%] z-30 transition-all ${
-            moreFilterOpen
-              ? "right-[0] translate-y-[calc(100%+1rem)] translate-x-[1.5rem] duration-700"
-              : "right-[0] translate-y-[calc(100%)] -translate-x-[25%] duration-1000"
-          } top-[0%] justify-center items-center gap-2`}
-        >
-          {moreFilters.map(
-            (
-              moreFilter: MoreFiltersType,
-              index: number,
-              array: MoreFiltersType[]
-            ) => {
-              return (
-                <Button
-                  key={index}
-                  disabled={moreFilterOpen ? false : true}
-                  variants="borderedWithShadow"
-                  custom
-                  wrapperClassName={`${
-                    moreFilterOpen
-                      ? "open wrapperFilter"
-                      : "notOpen wrapperFilter"
-                  }`}
-                  className={`radiusAnimation ${
-                    moreFilterOpen ? "open" : "notOpen"
-                  } py-2 overflow-hidden flex justify-center items-center border-[2px] transition-all duration-500 ${
-                    moreFilter.name === selectedFilter?.name
-                      ? "active"
-                      : "inactive"
-                  }`}
-                  style={{
-                    animationDelay: `${2000 + index * 75}ms`,
-                    animationName: `${moreFilterOpen ? "" : "bounceAnim"}`,
-                  }}
-                  onClick={() => {
-                    if (moreFilter.name !== selectedFilter?.name) {
-                      setSelectedFilter({
-                        ...moreFilter,
-                        isAsc: false,
-                        isActive: true,
-                      });
-                    } else if (
-                      moreFilter.name == selectedFilter?.name &&
-                      !selectedFilter.isAsc
-                    ) {
-                      setSelectedFilter({
-                        ...moreFilter,
-                        isAsc: true,
-                        isActive: true,
-                      });
-                    } else {
-                      setSelectedFilter(null);
-                    }
-                  }}
-                >
-                  <span
-                    className={`overflow-hidden text-center flex justify-center items-center gap-1 duration-500 font-bold ${
-                      moreFilterOpen
-                        ? "w-19 h-6 opacity-100"
-                        : "w-0 h-0 opacity-0"
-                    }`}
-                    style={{
-                      transitionProperty: "width, height, opacity",
-                      transitionDelay: `${
-                        (array.length - 1) * 75 - index * 75
-                      }ms`,
-                    }}
-                  >
-                    <div className="relative flex">
-                      <span
-                        className={`${
-                          selectedFilter?.name === moreFilter.name
-                            ? "-translate-x-[0.5rem]"
-                            : "translate-x-0"
-                        } transition-transform duration-200`}
-                      >
-                        {t(moreFilter.name)}
-                      </span>
-
-                      <span
-                        className={`absolute top-0 ${
-                          moreFilter.name === selectedFilter?.name &&
-                          selectedFilter?.isAsc
-                            ? "translate-y-0"
-                            : "translate-y-[100%]"
-                        } bottom-0 -right-2 flex items-center transition-transform duration-300`}
-                      >
-                        ↑
-                      </span>
-                      <span
-                        className={`absolute top-0 ${
-                          moreFilter.name === selectedFilter?.name &&
-                          !selectedFilter?.isAsc
-                            ? "-translate-y-0"
-                            : "-translate-y-[100%]"
-                        } bottom-0 -right-2 flex items-center transition-transform duration-300`}
-                      >
-                        ↓
-                      </span>
-                    </div>
-                  </span>
-                </Button>
-              );
-            }
+    <div className="lg:px-[60px] md:px-[40px] sm:px-[30px] px-[20px] pt-4 pb-12 flex flex-col gap-4">
+      {/* Top Breadcrumb + Page Heading */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <Breadcrumb items={[{ label: t("All") === "All" ? "Shop" : t("All") }]} />
+        <div className="text-xs sm:text-sm font-medium text-foreground/70">
+          {isLoading ? (
+            <span className="inline-block h-4 w-36 rounded bg-primary/20 animate-pulse" />
+          ) : (
+            <span>
+              Showing{" "}
+              <strong className="text-foreground">
+                {total === 0 ? 0 : (page - 1) * limit + 1}–
+                {Math.min(page * limit, total)}
+              </strong>{" "}
+              of <strong className="text-primary">{total}</strong> sneakers
+            </span>
           )}
         </div>
-
-        <div
-          className={`absolute border border-transparent bottom-[0%] z-0 ${
-            moreFilterOpen ? "-left-[1.5rem]" : "-left-0"
-          } translate-y-[calc(100%+1rem+2px)] flex gap-2 items-center lg:justify-start justify-between w-full`}
-          style={{
-            transitionProperty: "left",
-            transitionDuration: "0.7s",
-          }}
-        >
-          <div className="border-[1px] border-primary py-2 px-2 rounded-md flex items-center gap-1">
-            <span className="pointer-events-none">{t("Filter by:")} </span>
-            {specificFilters.some((f) => f.isActive) ? (
-              <span className="flex items-center gap-1 flex-row ">
-                {activeFiltersInOrder.filter(Boolean).map((filter, index) => (
-                  <span
-                    key={index}
-                    className="text-sm text-gray-800 pointer-events-none"
-                  >
-                    <span className="text-primary bg-varWhite px-1 py-0.5 rounded-sm">
-                      {t(filter!.name)}
-                    </span>
-                    <span className="text-gray-500">
-                      {index < activeFiltersInOrder.length - 1 && " / "}
-                    </span>
-                  </span>
-                ))}
-                <button
-                  onClick={() => {
-                    toggleFilter("All", "none");
-                    setSelectedValuesMap(defaultValues);
-                    setAppliedFilters([]);
-                  }}
-                  className="bg-red-500 rounded-full w-5 h-5 cursor-pointer flex justify-center items-center rotatet-0 hover:rotate-90 ease-in-out transition-transform duration-200"
-                >
-                  <X size={16} color="white" />
-                </button>
-              </span>
-            ) : (
-              <span className="text-primary text-sm bg-varWhite px-1 py-0.5 rounded-sm pointer-events-none">
-                {t("All")}
-              </span>
-            )}
-          </div>
-          <div className="border-[1px] border-primary py-2 px-2 rounded-md flex items-center gap-1">
-            <span className="pointer-events-none">{t("Sort by:")}</span>
-            {selectedFilter ? (
-              <div className="flex items-center gap-2">
-                <span className="text-primary h-6 text-sm bg-varWhite px-1 py-0.5 rounded-sm pointer-events-none">
-                  {t(selectedFilter?.name)}
-                </span>
-                <button
-                  onClick={() => {
-                    setSelectedFilter(null);
-                  }}
-                  className="bg-red-500 rounded-full w-5 h-5 cursor-pointer flex justify-center items-center rotatet-0 hover:rotate-90 ease-in-out transition-transform duration-200"
-                >
-                  <X size={16} color="white" />
-                </button>
-              </div>
-            ) : (
-              <span className="text-primary h-6 text-sm bg-varWhite px-1 py-0.5 rounded-sm pointer-events-none">
-                {t("None")}
-              </span>
-            )}
-          </div>
-        </div>
       </div>
 
-      {/* mobile filtering */}
-      <div className="flex sm:hidden flex-row w-full justify-between gap-2 items-center">
-        <div className="flex-1 relative border border-primary rounded-sm h-8 overflow-hidden">
-          <input
-            className="h-full w-full px-2 rounded-sm text-sm"
-            type="text"
-            placeholder="Type here to search"
-          />
-        </div>
-        <div className="flex gap-2 justify-between">
-          <Button className="max-h-8 py-0.5 flex justify-center items-center rounded-sm">
-            <Search size={20} color="white" />
-          </Button>
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button className="max-h-8 py-0.5 flex justify-center items-center rounded-sm">
-                <Filter size={20} color="white" />
-              </Button>
-            </DialogTrigger>
+      {/* Unified Search + Filter Bar */}
+      <div className="relative z-40 rounded-2xl border border-foreground/10 bg-varWhite/90 backdrop-blur-sm p-3 sm:p-4 shadow-sm flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Search Input (works on both Desktop and Mobile) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setDebouncedSearch(searchInput.trim());
+            }}
+            className="relative flex-1 min-w-[200px] sm:max-w-xs"
+          >
+            <Search className="w-4 h-4 text-foreground/45 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search sneakers..."
+              className="w-full h-10 pl-9 pr-8 rounded-lg border border-foreground/15 bg-background/70 text-sm text-foreground placeholder:text-foreground/45 focus:outline-none focus:border-primary transition-colors"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput("");
+                  setDebouncedSearch("");
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground/50 hover:text-foreground cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </form>
 
-            <DialogContent className="w-[90vw] max-h-[90vh] overflow-y-scroll p-3 rounded-md bg-[#fff] dark:bg-[#222]">
-              <DialogTitle>{t("Filters and Sortings")}</DialogTitle>
-              <MobileFilterSort
-                specificFilters={specificFilters}
-                appliedFilters={appliedFilters}
-                toggleFilter={toggleFilter}
-                defaultValues={defaultValues}
-                setSelectedValuesMap={setSelectedValuesMap}
-                setAppliedFilters={setAppliedFilters}
-                moreFilters={moreFilters}
-                selectedFilter={selectedFilter}
-                setSelectedFilter={setSelectedFilter}
+          {/* Desktop Filter Popovers */}
+          <div
+            ref={parentRef}
+            className="hidden sm:flex flex-wrap items-center gap-2 lg:gap-3"
+          >
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className={cn(
+                "px-4 py-2 rounded-lg border-2 font-semibold text-sm lg:text-base transition-all cursor-pointer",
+                !hasAnyActiveFilter
+                  ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.35)]"
+                  : "border-primary/50 bg-varWhite text-foreground hover:border-primary"
+              )}
+            >
+              {t("All")}
+            </button>
+
+            {filtersList.map((filter, index) => (
+              <ShopPageFilterPopOver
+                key={filter.name}
+                selectedPopUp={selectedPopUp}
+                filter={filter}
+                index={index}
                 selectedValuesMap={selectedValuesMap}
+                setSelectedValuesMap={setSelectedValuesMap}
+                setSelectedPopUp={setSelectedPopUp}
+                appliedEntry={appliedFilters.find(
+                  (f) => f.name === filter.name
+                )}
+                onApplyFilter={handleApplyFilter}
+                onClearFilter={handleClearFilter}
+                availableColors={filterMeta?.colors}
+                availableSizes={filterMeta?.sizes}
               />
-            </DialogContent>
-          </Dialog>
-        </div>
-      </div>
+            ))}
 
-      <div className="border border-transparent sm:hidden mt-2 w-full flex flex-row flex-wrap justify-between">
-        <div className="flex">
-          <div className="border-[1px] border-primary py-1 px-2 rounded-md mb-1 flex items-center gap-1">
-            <span className="pointer-events-none text-sm">
-              {t("Filter by:")}
-            </span>
-            {specificFilters.some((f) => f.isActive) ? (
-              <span className="flex items-center gap-1 flex-row ">
-                {activeFiltersInOrder.filter(Boolean).map((filter, index) => (
-                  <span
-                    key={index}
-                    className="text-sm text-gray-800 pointer-events-none"
-                  >
-                    <span className="text-primary bg-varWhite px-0.5 py-0.5 rounded-sm text-sm">
-                      {t(filter!.name)}
-                    </span>
-                  </span>
-                ))}
+            {/* Sort trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPopUp(null);
+                setSortingDialogOpen(true);
+              }}
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-2 rounded-lg border-2 font-semibold text-sm lg:text-base transition-all cursor-pointer",
+                selectedFilter
+                  ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.35)]"
+                  : "border-primary/60 bg-varWhite text-foreground hover:border-primary"
+              )}
+            >
+              <ArrowUpDown className="w-4 h-4" />
+              <span>
+                {selectedFilter
+                  ? `${t(selectedFilter.name)} (${
+                      selectedFilter.isAsc ? "↑" : "↓"
+                    })`
+                  : t("Sorts")}
+              </span>
+            </button>
+          </div>
+
+          {/* Mobile Filter & Sort Trigger */}
+          <div className="flex sm:hidden items-center gap-2">
+            <Dialog open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+              <DialogTrigger asChild>
                 <button
-                  onClick={() => {
-                    toggleFilter("All", "none");
-                    setSelectedValuesMap(defaultValues);
-                    setAppliedFilters([]);
-                  }}
-                  className="bg-red-500 rounded-full w-5 h-5 cursor-pointer flex justify-center items-center rotatet-0 hover:rotate-90 ease-in-out transition-transform duration-200"
+                  type="button"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border font-semibold text-sm cursor-pointer",
+                    hasAnyActiveFilter
+                      ? "border-primary bg-primary text-black"
+                      : "border-primary/60 bg-varWhite text-foreground"
+                  )}
                 >
-                  <X size={16} color="white" />
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>{t("Filters")}</span>
+                  {appliedFilters.length > 0 && (
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold bg-black text-primary">
+                      {appliedFilters.length}
+                    </span>
+                  )}
                 </button>
-              </span>
-            ) : (
-              <span className="text-primary text-sm bg-varWhite px-1 py-0.5 rounded-sm pointer-events-none">
-                {t("All")}
-              </span>
-            )}
+              </DialogTrigger>
+
+              <DialogContent className="w-[92vw] max-w-md max-h-[90vh] overflow-hidden p-4 rounded-2xl bg-varWhite border border-primary/40">
+                <DialogTitle className="text-lg font-bold">
+                  {t("Filters and Sortings")}
+                </DialogTitle>
+                <MobileFilterSort
+                  specificFilters={filtersList}
+                  appliedFilters={appliedFilters}
+                  selectedValuesMap={selectedValuesMap}
+                  setSelectedValuesMap={setSelectedValuesMap}
+                  onApplyAllDrafts={handleApplyAllDrafts}
+                  onResetAll={handleResetAll}
+                  onClearFilter={handleClearFilter}
+                  moreFilters={moreFilters}
+                  selectedFilter={selectedFilter}
+                  setSelectedFilter={setSelectedFilter}
+                  availableColors={filterMeta?.colors}
+                  availableSizes={filterMeta?.sizes}
+                  onCloseDialog={() => setMobileFilterOpen(false)}
+                />
+              </DialogContent>
+            </Dialog>
           </div>
         </div>
-        <div className="flex">
-          <div className="border-[1px] border-primary py-1 px-2 rounded-md flex items-center gap-1">
-            <span className="pointer-events-none text-sm">{t("Sort by:")}</span>
-            {selectedFilter ? (
-              <div className="flex items-center gap-2">
-                <span className="text-primary text-sm h-6 bg-varWhite px-0.5 py-0.5 rounded-sm pointer-events-none">
-                  {t(selectedFilter?.name)}
+
+        {/* Active Filter Chips Row */}
+        {hasAnyActiveFilter && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-foreground/10">
+            <span className="text-xs font-semibold text-foreground/60">
+              Active:
+            </span>
+
+            {debouncedSearch && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/15 border border-primary/40 text-foreground">
+                <span>Search: &ldquo;{debouncedSearch}&rdquo;</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setDebouncedSearch("");
+                  }}
+                  className="hover:text-red-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
+
+            {appliedFilters.map((af) => (
+              <span
+                key={af.name}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/15 border border-primary/40 text-foreground"
+              >
+                <span>
+                  {t(af.name)}: {formatFilterSummary(af)}
                 </span>
                 <button
-                  onClick={() => {
-                    setSelectedFilter(null);
-                  }}
-                  className="bg-red-500 rounded-full w-5 h-5 cursor-pointer flex justify-center items-center rotatet-0 hover:rotate-90 ease-in-out transition-transform duration-200"
+                  type="button"
+                  onClick={() => handleClearFilter(af.name)}
+                  className="hover:text-red-500 cursor-pointer"
                 >
-                  <X size={16} color="white" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              </div>
-            ) : (
-              <span className="text-primary h-6 text-sm bg-varWhite px-0.5 py-0.5 rounded-sm pointer-events-none">
-                {t("None")}
+              </span>
+            ))}
+
+            {selectedFilter && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/15 border border-primary/40 text-foreground">
+                <span>
+                  {t("Sort")}: {t(selectedFilter.name)}{" "}
+                  {selectedFilter.isAsc ? "↑" : "↓"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedFilter(null)}
+                  className="hover:text-red-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </span>
             )}
+
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:underline ml-auto cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset all</span>
+            </button>
           </div>
-        </div>
+        )}
       </div>
 
-      <div className="sm:flex hidden justify-between items-center w-full md:translate-y-4 translate-y-2">
-        <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
-          {t("Visible products:")} {t("From")}{" "}
-          {total === 0 ? 0 : (page - 1) * limit + 1} {t("to")}{" "}
-          {page === totalPages ? total : Math.min(page * limit, total)}
-        </div>
-        <div className="text-md text-white font-semibold bg-primary dark:bg-transparent border-1 border-transparent dark:border-primary rounded-sm px-1">
-          {t("Total:")} {t("products available!", { count: total })}
-        </div>
-      </div>
-
-      {/* product cards */}
-      <div className="w-full lg:mt-16 md:mt-10 mt-6 mb-4">
+      {/* Product Grid */}
+      <div className="relative z-10 isolate w-full mt-6 mb-4">
         {isLoading ? (
           <SkeletonProducts />
         ) : isError ? (
-          <div className="w-full p-6 rounded-md border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="w-full p-6 rounded-xl border border-red-500/50 bg-red-500/10 flex flex-col sm:flex-row items-center justify-between gap-4">
             <span className="text-base font-medium text-red-600 dark:text-red-400">
-              Failed to load products from the server. Please check your connection and try again.
+              Failed to load products from the server. Please check your
+              connection and try again.
             </span>
             <button
               onClick={() => refetch()}
-              className="px-3 py-1.5 rounded-sm bg-primary text-white font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-primary text-black font-bold cursor-pointer"
             >
               Retry
             </button>
           </div>
         ) : products.length <= 0 ? (
-          <div className="w-full">
-            {t(
-              "No products found, please try changing the filter or the search query"
+          <div className="w-full py-16 px-6 rounded-2xl border border-foreground/10 bg-varWhite/60 flex flex-col items-center justify-center text-center gap-3">
+            <Search className="w-10 h-10 text-primary/70" />
+            <p className="text-base sm:text-lg font-semibold">
+              {t(
+                "No products found, please try changing the filter or the search query"
+              )}
+            </p>
+            {hasAnyActiveFilter && (
+              <button
+                type="button"
+                onClick={handleResetAll}
+                className="px-4 py-2 rounded-lg bg-primary text-black font-bold text-sm cursor-pointer shadow-[0_0_12px_rgba(36,248,156,0.3)]"
+              >
+                Clear All Filters
+              </button>
             )}
           </div>
         ) : (
           <div className="grid lg:grid-cols-4 md:grid-cols-3 grid-cols-2 lg:gap-8 md:gap-6 gap-3">
-            {products?.map((product: Product, index: number) => {
-              return (
-                <ProductCard refetch={refetch} product={product} key={index} />
-              );
-            })}
+            {products.map((product: Product) => (
+              <ProductCard
+                refetch={refetch}
+                product={product}
+                key={product.id}
+              />
+            ))}
           </div>
         )}
       </div>
 
-      {/* pagination buttons */}
-      <div className="flex sm:flex-row flex-col-reverse justify-between gap-5 mb-8 items-center">
+      {/* Bottom Action + Smart Pagination */}
+      <div className="flex sm:flex-row flex-col-reverse justify-between gap-5 mt-2 items-center">
         {user?.user?.id ? (
           <Link href={"/cart"}>
             <Button
               isLinkButton
               variants="borderedWithShadow"
-              className="flex border border-primary items-center justify-between gap-2 "
+              className="flex border border-primary items-center justify-between gap-2"
             >
               <ShoppingCart size={20} color="var(--primary)" />
               <span className="sm:text-md text-sm">{t("Go to the Cart")}</span>
@@ -704,103 +619,100 @@ export default function ShopClient() {
             }
             isLinkButton
             variants="borderedWithShadow"
-            className="flex border border-primary items-center justify-between gap-2 "
+            className="flex border border-primary items-center justify-between gap-2"
           >
             <ShoppingCart size={20} color="var(--primary)" />
             <span className="sm:text-md text-sm">{t("Go to the Cart")}</span>
             <ChevronRight size={20} color="var(--primary)" />
           </Button>
         )}
+
         {isLoading ? (
           <SkeletonPagination />
-        ) : (
-          <div className="flex items-center gap-2">
-            <Button
-              isHoverable={page > 1}
-              isCursorPointer={page > 1}
-              onClick={() => {
-                handlePrev();
-              }}
-              className={`h-10 flex items-center justify-center ${
-                page === 1 ? "bg-primary/50" : ""
-              } sm:text-md text-sm`}
+        ) : totalPages > 1 ? (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={cn(
+                "inline-flex items-center gap-1 h-10 px-3 rounded-lg border font-semibold text-sm transition-all",
+                page <= 1
+                  ? "border-foreground/10 bg-varWhite/40 text-foreground/35 cursor-not-allowed"
+                  : "border-primary/60 bg-varWhite text-foreground hover:border-primary hover:shadow-[0_0_10px_rgba(36,248,156,0.25)] cursor-pointer"
+              )}
             >
-              {t("Previous")}
-            </Button>
-            {page !== 1 ? (
-              <Button
-                variants="borderedWithShadow"
-                onClick={() => {
-                  setPage(1);
-                }}
-                className={`border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm`}
-              >
-                1
-              </Button>
-            ) : null}
-            <Button
-              variants="border"
-              disabled
-              isCursorPointer={false}
-              className="border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm"
+              <ChevronLeft className="w-4 h-4" />
+              <span className="hidden min-[420px]:inline">{t("Previous")}</span>
+            </button>
+
+            {paginationItems.map((item) =>
+              typeof item === "string" ? (
+                <span
+                  key={item}
+                  className="w-8 h-10 inline-flex items-center justify-center text-foreground/50 select-none"
+                >
+                  …
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  key={item}
+                  onClick={() => setPage(item)}
+                  aria-current={page === item ? "page" : undefined}
+                  className={cn(
+                    "w-10 h-10 rounded-lg border font-bold text-sm transition-all",
+                    page === item
+                      ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.4)] cursor-default"
+                      : "border-primary/40 bg-varWhite text-foreground hover:border-primary hover:bg-primary/10 cursor-pointer"
+                  )}
+                >
+                  {item}
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className={cn(
+                "inline-flex items-center gap-1 h-10 px-3 rounded-lg border font-semibold text-sm transition-all",
+                page >= totalPages
+                  ? "border-foreground/10 bg-varWhite/40 text-foreground/35 cursor-not-allowed"
+                  : "border-primary/60 bg-varWhite text-foreground hover:border-primary hover:shadow-[0_0_10px_rgba(36,248,156,0.25)] cursor-pointer"
+              )}
             >
-              {page}
-            </Button>
-            {page !== totalPages ? (
-              <Button
-                onClick={() => {
-                  setPage(totalPages || 1);
-                }}
-                variants="borderedWithShadow"
-                className={`border border-primary w-10 h-10 flex justify-center items-center sm:text-md text-sm`}
-              >
-                {totalPages}
-              </Button>
-            ) : null}
-            <Button
-              isHoverable={page < totalPages}
-              variants="outlined"
-              isCursorPointer={page < totalPages}
-              onClick={() => {
-                handleNext();
-              }}
-              className={`h-10 flex items-center justify-center ${
-                page === totalPages ? "bg-primary/50" : ""
-              } sm:text-md text-sm`}
-            >
-              {t("Next")}
-            </Button>
+              <span className="hidden min-[420px]:inline">{t("Next")}</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
-        )}
+        ) : null}
       </div>
 
-      {/* Sorting Dialog for tablet and small desktop */}
+      {/* Sorting Dialog */}
       <Dialog open={sortingDialogOpen} onOpenChange={setSortingDialogOpen}>
-        <DialogContent className="bg-white dark:bg-black sm:min-w-[350px] min-w-[250px] w-[50vw] px-4 py-3 rounded-md">
-          <DialogTitle className="text-xl">{t("Sorts")}</DialogTitle>
-          <div className="grid grid-cols-2 gap-2">
-            {moreFilters.map((moreFilter: MoreFiltersType, index: number) => {
+        <DialogContent className="bg-varWhite border border-primary/40 sm:max-w-md w-[90vw] p-5 rounded-2xl">
+          <DialogTitle className="text-lg font-bold">{t("Sorts")}</DialogTitle>
+          <p className="text-xs text-foreground/60 -mt-2">
+            Tap once for descending, tap again for ascending, or a third time to
+            clear.
+          </p>
+          <div className="grid grid-cols-2 gap-2.5 mt-1">
+            {moreFilters.map((moreFilter: MoreFiltersType) => {
+              const isSelected = moreFilter.name === selectedFilter?.name;
               return (
-                <Button
-                  key={index}
-                  custom
-                  wrapperClassName="open wrapperFilter"
-                  className={`radiusAnimation open py-2 overflow-hidden flex justify-center items-center border-[2px] transition-all duration-500 ${
-                    moreFilter.name === selectedFilter?.name
-                      ? "bg-primary"
-                      : "bg-transparent"
-                  }`}
+                <button
+                  type="button"
+                  key={moreFilter.name}
                   onClick={() => {
-                    if (moreFilter.name !== selectedFilter?.name) {
+                    if (!isSelected) {
                       setSelectedFilter({
                         ...moreFilter,
                         isAsc: false,
                         isActive: true,
                       });
-                    } else if (
-                      moreFilter.name == selectedFilter?.name &&
-                      !selectedFilter.isAsc
-                    ) {
+                    } else if (!selectedFilter?.isAsc) {
                       setSelectedFilter({
                         ...moreFilter,
                         isAsc: true,
@@ -810,44 +722,21 @@ export default function ShopClient() {
                       setSelectedFilter(null);
                     }
                   }}
+                  className={cn(
+                    "flex items-center justify-between px-3.5 py-2.5 rounded-xl border font-semibold text-sm transition-all cursor-pointer",
+                    isSelected
+                      ? "border-primary bg-primary text-black shadow-[0_0_12px_rgba(36,248,156,0.35)]"
+                      : "border-foreground/15 bg-background/50 text-foreground hover:border-primary/50"
+                  )}
                 >
-                  <span
-                    className={`overflow-hidden text-center sm:text-sm text-xs flex justify-center items-center gap-1 duration-500 font-bold w-19 h-6 opacity-100`}
-                  >
-                    <div className="relative flex text-black dark:text-white">
-                      <span
-                        className={`${
-                          selectedFilter?.name === moreFilter.name
-                            ? "-translate-x-[0.5rem]"
-                            : "translate-x-0"
-                        } transition-transform duration-200`}
-                      >
-                        {t(moreFilter.name)}
-                      </span>
-
-                      <span
-                        className={`absolute top-0 ${
-                          moreFilter.name === selectedFilter?.name &&
-                          selectedFilter?.isAsc
-                            ? "translate-y-0"
-                            : "translate-y-[140%]"
-                        } bottom-0 -right-2 flex items-center transition-transform duration-300`}
-                      >
-                        ↑
-                      </span>
-                      <span
-                        className={`absolute top-0 ${
-                          moreFilter.name === selectedFilter?.name &&
-                          !selectedFilter?.isAsc
-                            ? "-translate-y-0"
-                            : "-translate-y-[140%]"
-                        } bottom-0 -right-2 flex items-center transition-transform duration-300`}
-                      >
-                        ↓
-                      </span>
-                    </div>
-                  </span>
-                </Button>
+                  <span>{t(moreFilter.name)}</span>
+                  {isSelected &&
+                    (selectedFilter?.isAsc ? (
+                      <ArrowUp className="w-4 h-4" />
+                    ) : (
+                      <ArrowDown className="w-4 h-4" />
+                    ))}
+                </button>
               );
             })}
           </div>
