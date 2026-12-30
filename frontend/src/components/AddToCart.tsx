@@ -15,7 +15,6 @@ const AddToCart = ({
   selectedSize,
   selectedColor,
   setAddedToCart,
-  isPending = false,
 }: {
   addedToCart: number;
   handleAddToCart: (newAddedToCart: number) => void;
@@ -24,7 +23,6 @@ const AddToCart = ({
   selectedSize: string;
   selectedColor: string;
   setAddedToCart: (quantity: number) => void;
-  isPending?: boolean;
 }) => {
   const { user } = useAuth();
   const t = useTranslations("Product");
@@ -70,12 +68,11 @@ const AddToCart = ({
               }
         }
         whileTap={{
-          scale: isPending ? 1 : 0.9,
+          scale: 0.9,
           transition: { duration: 0.1, delay: 0 },
         }}
-        disabled={isPending}
         onClick={() => handleAddToCart(addedToCart + 1)}
-        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px]  border border-black/50 flex items-center justify-center bg-white aspect-square rounded-sm disabled:opacity-60 disabled:cursor-not-allowed"
+        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px]  border border-black/50 flex items-center justify-center bg-white aspect-square rounded-sm"
       >
         <Plus className="w-5 h-5 text-black" />
       </motion.button>
@@ -110,7 +107,6 @@ const AddToCart = ({
         <span>{addedToCart}</span>
       </motion.button>
       <motion.button
-        disabled={isPending}
         onClick={() => handleAddToCart(addedToCart - 1)}
         initial={{ x: "120%", left: 0, opacity: 0, scale: 1 }}
         animate={
@@ -137,15 +133,14 @@ const AddToCart = ({
               }
         }
         whileTap={{
-          scale: isPending ? 1 : 0.9,
+          scale: 0.9,
           transition: { duration: 0.1, delay: 0 },
         }}
-        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px] aspect-square bg-white rounded-sm text-black flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed"
+        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px] aspect-square bg-white rounded-sm text-black flex items-center justify-center"
       >
         <Minus className="w-5 h-5 text-black" />
       </motion.button>
       <motion.button
-        disabled={isPending}
         onClick={() => handleAddToCart(0)}
         initial={{ x: "3px", left: 0, opacity: 0, scale: 1 }}
         animate={
@@ -172,10 +167,10 @@ const AddToCart = ({
               }
         }
         whileTap={{
-          scale: isPending ? 1 : 0.9,
+          scale: 0.9,
           transition: { duration: 0.1, delay: 0 },
         }}
-        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px] aspect-square bg-white rounded-sm text-black flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed"
+        className="z-10 cursor-pointer absolute top-[3px] bottom-[3px] aspect-square bg-white rounded-sm text-black flex items-center justify-center"
       >
         <Trash2 className="w-5 h-5 text-red-500" />
       </motion.button>
@@ -185,8 +180,8 @@ const AddToCart = ({
             handleAddToCart(addedToCart + 1);
           } else warnAboutSignIn();
         }}
-        disabled={showPlusMinusButtons || isPending}
-        className="relative rounded-sm px-2 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+        disabled={showPlusMinusButtons}
+        className="relative rounded-sm px-2 py-1 bg-primary cursor-pointer flex items-center gap-2 border border-white shadow-[0px_0px_0px_1px_var(--primary)] hover:shadow-[0px_0px_10px_1px_var(--primary)] duration-300 transition-all"
       >
         <span
           className={cn(

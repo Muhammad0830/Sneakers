@@ -73,7 +73,7 @@ const ProductIdClient = () => {
     ProductIdClientLikeProps
   >("/sneakers/product/unlike", "post");
 
-  const { mutate: addToCart, isPending: isCartPending } = useApiMutation<
+  const { mutate: addToCart } = useApiMutation<
     ResponseProps,
     ProductIdClientMutateProps
   >("/sneakers/product/addtocart", "post");
@@ -133,7 +133,6 @@ const ProductIdClient = () => {
       warnAboutSignIn();
       return;
     }
-    if (isCartPending) return;
 
     const prevCart = inCartProducts;
     const hasSelected = inCartProducts.some(
@@ -665,7 +664,6 @@ const ProductIdClient = () => {
                     : ""
                 }
                 setAddedToCart={setAddedToCart}
-                isPending={isCartPending}
               />
 
               <div className="flex items-center lg:gap-2 gap-1">
