@@ -29,7 +29,6 @@ import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { useCustomToast } from "@/context/CustomToastContext";
 import ProfileButton from "./ProfileButton";
-import AllPagesLinks from "./AllPagesLinks";
 
 const logo = "SNEAKER";
 
@@ -129,19 +128,6 @@ const NavBar = () => {
     <>
       <header className="z-50 fixed left-0 right-0 top-0 bg-varWhite/75 backdrop-blur-md border-b border-foreground/10 py-3.5 lg:px-8 md:px-5 px-4 flex items-center justify-between shadow-sm">
         <div className="flex-1 flex items-center justify-between lg:gap-10 sm:gap-4 gap-3">
-          {/* Desktop All Pages quick menu */}
-          <AllPagesLinks />
-
-          {/* Tablet left menu trigger -> opens the unified right-side drawer */}
-          <button
-            type="button"
-            aria-label="Open navigation drawer"
-            onClick={() => setDrawerOpen(true)}
-            className="p-2 rounded-lg border border-primary/50 bg-varWhite hover:border-primary lg:hidden sm:flex hidden justify-center items-center cursor-pointer transition-colors"
-          >
-            <Menu className="w-5 h-5 text-primary" />
-          </button>
-
           {/* Left nav links | Tablet & Desktop */}
           <nav className="flex-1 sm:flex lg:gap-10 sm:gap-5 justify-end hidden">
             <div className="lg:text-lg text-base font-medium">

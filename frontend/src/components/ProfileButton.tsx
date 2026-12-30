@@ -5,9 +5,13 @@ import { cn } from "@/lib/utils";
 import { User } from "@/types/types";
 import {
   Heart,
+  Home,
   LogOut,
+  Mail,
+  MessageSquareQuote,
   Package,
   ShoppingCart,
+  Store,
   User as UserIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -108,6 +112,22 @@ const ProfileButton = ({
 
           <div className="mt-2 flex flex-col gap-1 text-sm">
             <Link
+              href="/home"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <Home className="w-4 h-4 text-primary" />
+              <span>{t("home")}</span>
+            </Link>
+            <Link
+              href="/shop"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <Store className="w-4 h-4 text-primary" />
+              <span>{t("shop")}</span>
+            </Link>
+            <Link
               href="/profile"
               onClick={() => setOpen(false)}
               className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
@@ -138,6 +158,22 @@ const ProfileButton = ({
             >
               <Package className="w-4 h-4 text-primary" />
               <span>My Orders</span>
+            </Link>
+            <Link
+              href="/testimonials"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <MessageSquareQuote className="w-4 h-4 text-primary" />
+              <span>Testimonials</span>
+            </Link>
+            <Link
+              href="/contact"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-foreground/5 transition-colors"
+            >
+              <Mail className="w-4 h-4 text-primary" />
+              <span>{t("contact")}</span>
             </Link>
           </div>
 
